@@ -100,6 +100,7 @@ func (s *shell) resetLibrary(subs []freshrss.Subscription, items []article, v st
 	s.stopSearch()
 	s.index = searchIndex{}
 	s.bulk.selected = nil
+	s.bulk.initial = nil
 	s.positions = v.Changes
 	s.closeArticleFind()
 	s.unreadOnly.SetChecked(v.UnreadOnly)

@@ -123,6 +123,7 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 	s.menu.AddSeparator()
 	help := s.shortcutHelp()
 	entry("Keyboard Shortcuts", "F1", help.Open).SetIcon(qt.QIcon_FromTheme("input-keyboard"))
+	s.setupUpdates(open)
 	entry("Quit", "Ctrl+Q", func() { s.Close() }).SetIcon(qt.QIcon_FromTheme("application-exit"))
 	bind("Escape", func() {
 		if s.find.bar.IsVisible() {

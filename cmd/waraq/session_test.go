@@ -23,8 +23,10 @@ type testTransport func(http.ResponseWriter, *http.Request)
 func (f testTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	w := httptest.NewRecorder()
 	f(w, req)
-	if err := req.Body.Close(); err != nil {
-		return nil, err
+	if req.Body != nil {
+		if err := req.Body.Close(); err != nil {
+			return nil, err
+		}
 	}
 	return w.Result(), nil
 }

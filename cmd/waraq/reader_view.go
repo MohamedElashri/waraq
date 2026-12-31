@@ -196,7 +196,7 @@ func (s *shell) toggleReaderFeed() {
 		s.readerActions()
 	}
 	if allow {
-		s.confirmArticle("Reader View", "Prefer Reader View for "+s.current.feed+"?",
+		s.confirmAction("Reader View", "Prefer Reader View for "+s.current.feed+"?",
 			"While signed in, opening an article will request its page unless already saved. The website can see your IP address and track visits. Previews never request pages. Image settings stay separate.",
 			"Prefer Reader View", apply)
 	} else {

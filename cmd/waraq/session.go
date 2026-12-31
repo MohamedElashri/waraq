@@ -131,6 +131,7 @@ func (s *shell) connected(next *session) {
 		s.refresh.DefaultAction().SetIcon(qt.QIcon_FromTheme("document-open-recent"))
 		s.setRefreshCommand("Load older articles", "Load older articles (Ctrl+R)")
 		s.syncTimer.Start(int((15 * time.Minute).Milliseconds()))
+		s.checkUpdates(false)
 	}
 	if retrySync {
 		s.syncNow()
@@ -182,6 +183,7 @@ func (s *shell) stopExpiredRequests(err error) {
 }
 
 func (s *shell) cancelRequests() {
+	s.stopUpdateCheck()
 	s.cancelFeedIcons()
 	s.full.page.stop()
 	s.pictures.page.stop()

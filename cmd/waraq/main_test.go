@@ -19,6 +19,7 @@ func TestReader(t *testing.T) {
 		t.Fatal("missing desktop identity or icon")
 	}
 	checkAccessibility(t)
+	checkUpdates(t)
 	checkDesktopFontChange(t)
 	checkSidebar(t)
 	checkTimelineRows(t)

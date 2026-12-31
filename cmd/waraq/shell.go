@@ -59,6 +59,7 @@ type shell struct {
 	menu, articleMenu              *qt.QMenu
 	showLibraryAction, focusAction *qt.QAction
 	syncTimer                      *qt.QTimer
+	updates                        updateControls
 	items                          []article
 	filters                        []filter
 	symbols                        map[string]*qt.QIcon
@@ -307,7 +308,7 @@ func (s *shell) connectionControls() {
 	s.syncButton = s.actionTool("Sync now", "Sync now (F5). Syncs automatically every 15 minutes while signed in.", s.symbol("view-refresh"), s.syncNow)
 	s.syncButton.DefaultAction().SetEnabled(false)
 	s.syncTimer = qt.NewQTimer2(s.QObject)
-	s.syncTimer.OnTimeout(s.syncNow)
+	s.syncTimer.OnTimeout(func() { s.syncNow(); s.checkUpdates(false) })
 	s.refresh = s.actionTool("Load older articles", "Load older articles (Ctrl+R)", s.symbol("view-refresh"), func() {
 		if s.session != nil {
 			s.loadOrRetry()

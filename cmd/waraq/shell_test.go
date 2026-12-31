@@ -110,12 +110,13 @@ func checkShell(t *testing.T) {
 		t.Fatal("F9 should only hide the library")
 	}
 	key(s.list.QWidget, qt.Key_F9)
-	s.Resize(950, 520)
+	// Leave enough rows below the viewport to scroll a full row plus 17 px, even with small fonts.
+	s.Resize(950, min(520, 6*s.rowHeight()))
 	events()
 	s.list.VerticalScrollBar().SetValue(s.rowHeight() + 17)
 	events()
 	if top := s.list.ItemAt2(0, 0); top == nil || s.list.Row(top) != 1 || s.list.VisualItemRect(top).Top() != -17 {
-		t.Fatal("expected a partially visible first row before refresh")
+		t.Fatalf("expected a partially visible first row before refresh, row height %d, viewport %d, scroll %d of %d, second row top %d", s.rowHeight(), s.list.Viewport().Height(), s.list.VerticalScrollBar().Value(), s.list.VerticalScrollBar().Maximum(), s.list.VisualItemRect(s.list.Item(1)).Top())
 	}
 	scroll.SetValue(240)
 	s.refresh.Click()

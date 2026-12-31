@@ -27,8 +27,7 @@ go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$VERSION" \
 install -Dm644 waraq.desktop "$prefix/share/applications/waraq.desktop"
 install -Dm644 cmd/waraq/assets/waraq.svg "$prefix/share/icons/hicolor/scalable/apps/waraq.svg"
 install -Dm644 cmd/waraq/assets/waraq.png "$prefix/share/icons/hicolor/256x256/apps/waraq.png"
-install -m644 docs/usage.md "$doc/README.md"
-install -m644 LICENSE "$doc/"
+install -m644 README.md LICENSE "$doc/"
 
 # Include the actual Linux build's Go dependencies. Fail on missing licenses.
 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' \
@@ -53,6 +52,7 @@ go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}
 
 deb=waraq_${VERSION}_amd64.deb
 base=waraq-$VERSION-linux-amd64
+installer=$PWD/internal/update/install.sh
 (
     cd "$work"
     echo 'Source: waraq' > debian/control
@@ -76,7 +76,9 @@ CONTROL
     mv debian/waraq/usr "$base"
     tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
         -czf "$base.tar.gz" "$base"
-    sha256sum "$deb" "$base.tar.gz" > SHA256SUMS
+    digest=$(sha256sum < "$base.tar.gz")
+    sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHA256@/${digest%% *}/g" "$installer" > install.sh
+    sha256sum "$deb" "$base.tar.gz" install.sh > SHA256SUMS
 
     dpkg-deb -x "$deb" unpacked
     tar -xzf "$base.tar.gz" -C unpacked
@@ -86,5 +88,5 @@ CONTROL
 )
 out=${DIST_DIR:-dist}
 mkdir -p "$out"
-install -m644 "$work/$deb" "$work/$base.tar.gz" "$work/SHA256SUMS" "$out/"
+install -m644 "$work/$deb" "$work/$base.tar.gz" "$work/install.sh" "$work/SHA256SUMS" "$out/"
 (cd "$out" && sha256sum --check SHA256SUMS)

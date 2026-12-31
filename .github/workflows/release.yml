@@ -43,7 +43,7 @@ jobs:
           go mod download
           go mod verify
           go mod tidy -diff
-          shellcheck packaging/build.sh
+          shellcheck packaging/build.sh packaging/test-install.sh internal/update/install.sh
           make check
 
       - name: Build and verify packages
@@ -56,6 +56,7 @@ jobs:
           SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
           export SOURCE_DATE_EPOCH
           bash packaging/build.sh
+          sh packaging/test-install.sh dist
           sudo apt-get install -y "./dist/waraq_${VERSION}_amd64.deb"
           test "$(/usr/bin/waraq --version)" = "Waraq $VERSION"
 
@@ -65,6 +66,7 @@ jobs:
           path: |
             dist/waraq_*_amd64.deb
             dist/waraq-*-linux-amd64.tar.gz
+            dist/install.sh
             dist/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
@@ -89,4 +91,4 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --generate-notes --title "Waraq $GITHUB_REF_NAME" \
-            "waraq_${version}_amd64.deb" "waraq-${version}-linux-amd64.tar.gz" SHA256SUMS
+            "waraq_${version}_amd64.deb" "waraq-${version}-linux-amd64.tar.gz" install.sh SHA256SUMS

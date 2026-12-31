@@ -39,7 +39,7 @@ func (s *shell) imageCommands() {
 	u.trust.OnTriggered(s.toggleImageFeed)
 	u.clear = qt.NewQAction5("Clear Image Cache...", s.QObject)
 	u.clear.OnTriggered(func() {
-		s.confirmArticle("Article Images", "Clear cached images for all accounts?", "Offline images and feed icons will be removed. Articles and feed permissions will stay in place.", "Clear Cache", s.clearImages)
+		s.confirmAction("Article Images", "Clear cached images for all accounts?", "Offline images and feed icons will be removed. Articles and feed permissions will stay in place.", "Clear Cache", s.clearImages)
 	})
 	options := qt.NewQMenu(button.QWidget)
 	options.AddAction(u.trust)
@@ -84,7 +84,7 @@ func (s *shell) imageActions() {
 	}
 }
 
-func (s *shell) confirmArticle(caption, title, detail, action string, yes func()) {
+func (s *shell) confirmAction(caption, title, detail, action string, yes func()) {
 	box := qt.NewQMessageBox6(qt.QMessageBox__Question, caption, "", qt.QMessageBox__Cancel, s.QWidget)
 	box.SetAttribute(qt.WA_DeleteOnClose)
 	box.SetTextFormat(qt.PlainText)
@@ -121,7 +121,7 @@ func (s *shell) toggleImageFeed() {
 		}
 	}
 	if allow {
-		s.confirmArticle("Article Images", "Always load images for "+s.current.feed+"?", "While signed in, opening or previewing an article from this feed will contact its image hosts. They can see your IP address and track views.", "Always Load", apply)
+		s.confirmAction("Article Images", "Always load images for "+s.current.feed+"?", "While signed in, opening or previewing an article from this feed will contact its image hosts. They can see your IP address and track views.", "Always Load", apply)
 	} else {
 		apply()
 	}

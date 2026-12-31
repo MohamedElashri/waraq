@@ -35,7 +35,17 @@ func checkAppearance(t *testing.T) {
 	a := defaultAppearance()
 	a.Theme, a.ColumnWidth, a.LineSpacing, a.ParagraphSpacing = "Dark", "Narrow", "Relaxed", "Compact"
 	a.FontSize = 14
-	a.FontFamily = qt.QFontDatabase_SystemFont(qt.QFontDatabase__FixedFont).Family()
+	// Offscreen Qt can return a generic alias for the system fixed font.
+	// Exercise a real family available in the Reader Appearance picker.
+	for _, family := range qt.QFontDatabase_Families() {
+		if qt.QFontDatabase_IsFixedPitch(family) && family != s.view.Document().DefaultFont().Family() {
+			a.FontFamily = family
+			break
+		}
+	}
+	if a.FontFamily == "" {
+		t.Fatal("install a fixed-width font to test article typography")
+	}
 	s.applyAppearance(a)
 	qt.QCoreApplication_ProcessEvents()
 	doc := s.view.Document()

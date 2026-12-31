@@ -110,21 +110,36 @@ func checkConnection(t *testing.T) {
 		t.Fatal("empty subscription matched a different feed with the same title")
 	}
 	s.tree.SetCurrentItem(s.filters[0].node)
-	s.list.ItemClicked(s.list.Item(0))
-	wait(func() bool { return c.failure != nil })
 	checkRefreshTip := func(want string) {
 		t.Helper()
 		if got := s.refresh.ToolTip(); got != want {
 			t.Fatalf("refresh tooltip = %q, want %q", got, want)
 		}
 	}
+	wait(func() bool { return c.historyFailed() })
+	checkRefreshTip("Retry downloading articles (Ctrl+R)")
+	if s.refresh.Text() != "Retry" || len(s.items) != 1 || c.download.next != "42" {
+		t.Fatal("page failure lost its continuation or articles")
+	}
+	s.refresh.Click()
+	wait(func() bool { return !c.busy })
+	checkRefreshTip("Reconnect or retry (Ctrl+R)")
+	if len(older) != 2 || <-older != "42" || <-older != "42" {
+		t.Fatal("page retry did not reuse the continuation")
+	}
+	if len(s.items) != 2 || s.current.name != "Orbit" || s.current.read || s.refresh.IsEnabled() || c.fullHead != "1" {
+		t.Fatal("overlapping pages duplicated or overwrote the current article")
+	}
+
+	s.list.ItemClicked(s.list.CurrentItem())
+	wait(func() bool { return c.failure != nil })
 	checkRefreshTip("Retry uploading changes (Ctrl+R)")
 	if s.refresh.Text() != "Retry" || !s.current.read || len(c.pending) != 1 {
 		t.Fatal("failed write should retain local edit and offer retry")
 	}
 	s.refresh.Click()
 	wait(func() bool { return len(c.pending) == 0 })
-	checkRefreshTip("Load older articles (Ctrl+R)")
+	checkRefreshTip("Reconnect or retry (Ctrl+R)")
 	s.star.Click()
 	s.star.Click()
 	wait(func() bool { return c.failure != nil })
@@ -148,20 +163,8 @@ func checkConnection(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("unexpected edit order: %v", got)
 	}
-	s.refresh.Click()
-	wait(func() bool { return !c.busy })
-	checkRefreshTip("Retry loading older articles (Ctrl+R)")
-	if s.refresh.Text() != "Retry" || len(s.items) != 1 || c.next != "42" {
-		t.Fatal("page failure lost its continuation or articles")
-	}
-	s.refresh.Click()
-	wait(func() bool { return !c.busy })
-	checkRefreshTip("All articles loaded")
-	if len(older) != 2 || <-older != "42" || <-older != "42" {
-		t.Fatal("page retry did not reuse the continuation")
-	}
-	if len(s.items) != 2 || s.current.name != "Orbit" || !s.current.read || s.refresh.IsEnabled() {
-		t.Fatal("overlapping pages duplicated or overwrote the current article")
+	if !s.current.read || s.current.name != "Orbit" || s.refresh.IsEnabled() {
+		t.Fatal("reauthentication lost the current article or left Retry enabled")
 	}
 
 	// Restart from the paged cache, change both flags without a connection,

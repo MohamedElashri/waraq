@@ -15,11 +15,6 @@ import (
 	"waraq/internal/store"
 )
 
-type page struct {
-	items []store.Article
-	next  string
-}
-
 type session struct {
 	ctx                     context.Context
 	cancel                  context.CancelFunc
@@ -30,23 +25,13 @@ type session struct {
 	imageFeeds, readerFeeds map[string]bool
 	initial                 store.Library
 	unsaved                 bool
-	next                    string
+	download                *historyDownload
+	fullHead                string
 	pending                 []store.Edit
-	busy, more              bool
+	busy                    bool
 	failure                 error
 	syncing                 *refresh
 	syncFailure             error
-}
-
-func fetchPage(ctx context.Context, client *freshrss.Client, cursor string) (page, error) {
-	data, err := client.ReadingList(ctx, 100, cursor)
-	if err != nil {
-		return page{}, err
-	}
-	if cursor != "" && data.Continuation == cursor {
-		return page{}, errors.New("FreshRSS repeated the same page")
-	}
-	return page{items: cacheItems(data.Items), next: data.Continuation}, nil
 }
 
 func cacheItems(items []freshrss.Item) []store.Article {
@@ -111,6 +96,7 @@ func (s *shell) connected(next *session) {
 		next.ctx, next.cancel = context.WithCancel(context.Background())
 		next.account, next.endpoint, next.user = lib.ID, lib.Endpoint, lib.User
 		next.subs, next.pending = lib.Subscriptions, lib.Pending
+		next.fullHead = lib.View.FullHistoryHead
 		next.imageFeeds, next.readerFeeds = lib.ImageFeeds, lib.ReaderFeeds
 		s.session = next
 		s.account.DefaultAction().SetIcon(qt.QIcon_FromTheme("network-disconnect"))
@@ -128,12 +114,13 @@ func (s *shell) connected(next *session) {
 	}
 	if s.session.client != nil {
 		s.fitToolbar()
-		s.refresh.DefaultAction().SetIcon(qt.QIcon_FromTheme("document-open-recent"))
-		s.setRefreshCommand("Load older articles", "Load older articles (Ctrl+R)")
+		s.refresh.DefaultAction().SetIcon(s.symbol("view-refresh"))
+		s.refresh.DefaultAction().SetEnabled(false)
+		s.setRefreshCommand("Reconnect", "Reconnect or retry (Ctrl+R)")
 		s.syncTimer.Start(int((15 * time.Minute).Milliseconds()))
 		s.checkUpdates(false)
 	}
-	if retrySync {
+	if retrySync && s.session.download == nil {
 		s.syncNow()
 		return
 	}
@@ -222,11 +209,6 @@ func (s *shell) accountAction() {
 
 func (s *shell) enqueue(edits []store.Edit, changed map[string]bool) {
 	c := s.session
-	// A failed page fetch should not block an unrelated online edit.
-	if c.more && c.failure != nil && len(c.pending) == 0 && !errors.Is(c.failure, freshrss.ErrAuth) {
-		c.more = false
-		c.failure = nil
-	}
 	if c.client == nil {
 		// With no writes in flight only the latest desired value matters.
 		c.pending = slices.DeleteFunc(c.pending, func(e store.Edit) bool { return changed[e.ID] && e.Flag == edits[0].Flag })
@@ -244,8 +226,8 @@ func (s *shell) loadOrRetry() {
 		s.showLogin()
 		return
 	}
-	if c.failure == nil {
-		c.more = true
+	if c.historyFailed() {
+		c.download.failed = false
 	}
 	c.failure = nil
 	s.runNext()
@@ -269,11 +251,13 @@ func (s *shell) setRefreshCommand(text, tip string) {
 	action.SetToolTip(tip)
 }
 
-// Serialize writes so rapid toggles reach the server in order. A failure
-// leaves the latest desired flag in SQLite for retry.
+// Serialize uploads and history pages, allowing retries after a failed page.
 func (s *shell) runNext() {
-	s.readerActions()
 	c := s.session
+	if c == nil || c.ctx.Err() != nil {
+		return
+	}
+	s.readerActions()
 	if c.client == nil {
 		s.offlineStatus(len(s.items))
 		return
@@ -289,84 +273,69 @@ func (s *shell) runNext() {
 		s.refresh.DefaultAction().SetEnabled(true)
 		return
 	}
-	write := len(c.pending) > 0
-	if !write && !c.more {
-		if c.syncing != nil {
-			s.setStatus("Syncing...", true)
-			s.refresh.DefaultAction().SetEnabled(false)
-			return
-		}
-		s.syncButton.DefaultAction().SetEnabled(true)
-		s.syncButton.DefaultAction().SetText("Sync now")
-		if c.syncFailure != nil {
-			s.setStatus("Sync failed. Cached articles available.", true)
-			s.syncButton.DefaultAction().SetText("Retry sync")
-		} else if c.unsaved {
-			s.setStatus("Keyring unavailable. Signed in for this session only.", true)
-		} else {
-			s.setStatus(fmt.Sprintf("FreshRSS  /  %d loaded", len(s.items)), false)
-		}
-		s.refresh.DefaultAction().SetEnabled(c.next != "")
-		if c.next == "" {
-			s.setRefreshCommand("All articles loaded", "All articles loaded")
-		} else {
-			s.setRefreshCommand("Load older articles", "Load older articles (Ctrl+R)")
+	if len(c.pending) > 0 {
+		s.upload(c, c.pending[0])
+		return
+	}
+	if c.syncing != nil {
+		s.setStatus("Syncing...", true)
+		s.refresh.DefaultAction().SetEnabled(false)
+		return
+	}
+	if c.download != nil {
+		switch {
+		case c.historyFailed():
+			s.setStatus("Could not download article history. Retry to resume.", true)
+			s.setRefreshCommand("Retry", "Retry downloading articles (Ctrl+R)")
+			s.refresh.DefaultAction().SetEnabled(true)
+		case c.download.started && c.download.next == "":
+			s.finishDownload(c)
+		default:
+			s.downloadPage(c)
 		}
 		return
 	}
+	s.syncButton.DefaultAction().SetEnabled(true)
+	s.syncButton.DefaultAction().SetText("Sync now")
+	if c.syncFailure != nil {
+		s.setStatus("Sync failed. Cached articles available.", true)
+		s.syncButton.DefaultAction().SetText("Retry sync")
+	} else if c.unsaved {
+		s.setStatus("Keyring unavailable. Signed in for this session only.", true)
+	} else {
+		s.setStatus(fmt.Sprintf("FreshRSS  /  %d loaded", len(s.items)), false)
+	}
+	s.refresh.DefaultAction().SetEnabled(false)
+	s.setRefreshCommand("Reconnect", "Reconnect or retry (Ctrl+R)")
+}
+
+func (s *shell) upload(c *session, action store.Edit) {
 	c.busy = true
 	s.refresh.DefaultAction().SetEnabled(false)
-	var action store.Edit
-	if write {
-		action = c.pending[0]
-		s.setStatus("Saving changes...", true)
-	} else {
-		s.setStatus("Loading older articles...", true)
-	}
-	background(c.ctx, func(ctx context.Context) (page, error) {
-		if write {
-			if err := c.client.SetFlag(ctx, action.ID, action.Flag, action.Value); err != nil {
-				return page{}, err
-			}
-			return page{}, s.db.Acknowledge(ctx, c.account, action.Revision)
+	s.setStatus("Syncing changes...", true)
+	client := c.client
+	background(c.ctx, func(ctx context.Context) (struct{}, error) {
+		if err := client.SetFlag(ctx, action.ID, action.Flag, action.Value); err != nil {
+			return struct{}{}, err
 		}
-		p, err := fetchPage(ctx, c.client, c.next)
-		if err == nil {
-			err = s.db.Append(ctx, c.account, p.items)
-		}
-		return p, err
-	}, func(p page, err error) {
+		return struct{}{}, s.db.Acknowledge(ctx, c.account, action.Revision)
+	}, func(_ struct{}, err error) {
 		c.busy = false
 		if err != nil {
 			c.failure = err
 			s.stopExpiredRequests(err)
-			if !write && len(c.pending) > 0 && !errors.Is(err, freshrss.ErrAuth) {
-				c.more = false
-				c.failure = nil
-				s.runNext()
-				return
-			}
 			s.refresh.DefaultAction().SetEnabled(c.syncing == nil)
 			s.syncButton.DefaultAction().SetEnabled(c.syncing == nil && !errors.Is(err, freshrss.ErrAuth))
 			if errors.Is(err, freshrss.ErrAuth) {
 				s.setStatus("Session expired.", true)
 				s.setRefreshCommand("Sign in again", "Sign in again (Ctrl+R)")
-			} else if write {
+			} else {
 				s.setStatus("Saved locally. Upload failed.", true)
 				s.setRefreshCommand("Retry", "Retry uploading changes (Ctrl+R)")
-			} else {
-				s.setStatus("Could not load articles.", true)
-				s.setRefreshCommand("Retry", "Retry loading older articles (Ctrl+R)")
 			}
 			return
 		}
-		if write {
-			c.pending = c.pending[1:]
-		} else {
-			c.more = false
-			c.next = p.next
-			s.load(mergePage(s.items, articles(c.subs, p.items)))
-		}
+		c.pending = c.pending[1:]
 		s.runNext()
 	})
 }

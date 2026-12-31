@@ -25,6 +25,7 @@ func openLibrary() (*store.DB, store.Library, error) {
 
 func (s *shell) showLibrary(lib store.Library) {
 	v := lib.View
+	s.historyLimit = v.History
 	s.timeline = v.Timeline
 	if s.timeline.Excerpts < 0 || s.timeline.Excerpts > 3 {
 		s.timeline.Excerpts = defaultTimeline().Excerpts
@@ -50,11 +51,14 @@ func (s *shell) currentView() store.View {
 	workspace := s.workspace
 	workspace.Splitters = maps.Clone(workspace.Splitters)
 	v := store.View{
-		Workspace: workspace,
-		Changes:   s.positions, Timeline: s.timeline,
+		Workspace: workspace, History: s.historyLimit,
+		Changes: s.positions, Timeline: s.timeline,
 		Geometry: s.SaveGeometry(), Splitter: workspace.Splitters[columns], Appearance: s.appearance,
 		Scope: s.filters[s.active].key, Search: s.search.Text(),
 		ListScroll: s.list.VerticalScrollBar().Value(), Scroll: s.view.VerticalScrollBar().Value(),
+	}
+	if s.session != nil {
+		v.FullHistoryHead = s.session.fullHead
 	}
 	if s.current != nil {
 		v.Article = s.current.id

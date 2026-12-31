@@ -9,8 +9,6 @@ import (
 	"waraq/internal/freshrss"
 )
 
-const readLimit = 1000
-
 func (v *View) restoreLayout(data []byte, noAccount bool) error {
 	// Older accounts can supply a text size. Excerpt count zero is a valid
 	// choice, so apply the default before decoding missing layout settings.
@@ -19,20 +17,13 @@ func (v *View) restoreLayout(data []byte, noAccount bool) error {
 		return err
 	}
 	v.Appearance, v.Timeline, v.Workspace = layout.Appearance, layout.Timeline, layout.Workspace
+	if layout.History.valid() {
+		v.History = layout.History
+	}
 	if noAccount {
 		v.Geometry, v.Splitter = layout.Geometry, layout.Splitter
 	}
 	return nil
-}
-
-// Trim at library boundaries so articles explicitly paged in remain usable
-// for the rest of the session. Protected rows do not consume the read limit.
-func (s *DB) Trim(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM articles WHERE account=? AND id IN (
-		SELECT id FROM articles a WHERE account=? AND is_read=1 AND starred=0
-		AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.account=a.account AND e.article=a.id)
-		ORDER BY published DESC,id DESC LIMIT -1 OFFSET ?)`, id, id, readLimit)
-	return err
 }
 
 func (s *DB) Restore(ctx context.Context) (Library, error) {
@@ -72,7 +63,7 @@ func (s *DB) Import(ctx context.Context, endpoint, user string, subs []freshrss.
 }
 
 // Refresh commits subscriptions, new items and verified changes to older
-// items together. Keep manually loaded pages until the session ends.
+// items together. Apply the shared history limit before returning the library.
 func (s *DB) Refresh(ctx context.Context, id int64, subs []freshrss.Subscription, articles []Article) (lib Library, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -85,7 +76,7 @@ func (s *DB) Refresh(ctx context.Context, id int64, subs []freshrss.Subscription
 	if err = tx.Commit(); err != nil {
 		return Library{}, err
 	}
-	return s.load(ctx, id)
+	return s.openAccount(ctx, id)
 }
 
 func updateLibrary(ctx context.Context, tx *sql.Tx, id int64, subs []freshrss.Subscription, articles []Article) error {

@@ -82,7 +82,7 @@ func (s *shell) setupToolbar(bar *qt.QToolBar, menu *qt.QToolButton, items []too
 		hidden := item.group == "size" || item.group == "history" || item.id == "previous" || item.id == "next"
 		t.defaults = append(t.defaults, toolbarChoice{id: item.id, label: item.label, hidden: hidden})
 		t.slots[item.id] = toolbarSlot{item, bar.AddSeparator(), bar.AddWidget(item.button.QWidget)}
-		// Labels such as Reconnect and Load older articles have different widths.
+		// Labels such as Reconnect and Retry have different widths.
 		action := item.button.DefaultAction()
 		autoName := item.button.AccessibleName() == ""
 		if autoName {
@@ -250,7 +250,7 @@ func (s *shell) fitToolbar() {
 		slot := t.slots[id]
 		b := slot.button
 		visible := !slices.Contains(w.HiddenTools, id)
-		if id == "refresh" && t.aligned && s.session != nil && s.session.client != nil && s.session.next == "" && s.session.failure == nil {
+		if id == "refresh" && t.aligned && s.session != nil && s.session.client != nil && s.session.failure == nil && !s.session.historyFailed() {
 			visible = false
 		}
 		if id == "sync" && (s.session == nil || s.session.client == nil) {

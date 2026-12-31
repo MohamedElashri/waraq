@@ -20,51 +20,33 @@ type refresh struct {
 
 type flags struct{ read, starred bool }
 
-func fetchChanges(ctx context.Context, client *freshrss.Client, known map[string]flags) (store.Library, error) {
-	var result store.Library
-	subs, err := client.Subscriptions(ctx)
-	if err != nil {
-		return result, err
-	}
-	result.Subscriptions = subs
-
-	// Catch up across page boundaries after a burst of new articles. Keep
-	// the reader's separate continuation for manually loading older pages.
-	received := make(map[string]bool)
-	cursors := make(map[string]bool)
-	for cursor := ""; ; {
-		if cursors[cursor] {
-			return store.Library{}, errors.New("repeated reading list continuation")
-		}
-		cursors[cursor] = true
-		p, err := client.ReadingList(ctx, 100, cursor)
+func fetchChanges(ctx context.Context, client *freshrss.Client, known map[string]flags, limit store.HistoryLimit, subs []freshrss.Subscription, flagsOnly bool) (store.Library, error) {
+	result := store.Library{Subscriptions: subs}
+	d := newDownload(limit)
+	if !flagsOnly {
+		var err error
+		result.Subscriptions, err = client.Subscriptions(ctx)
 		if err != nil {
-			return store.Library{}, err
+			return result, err
 		}
-		overlap := false
-		var fresh []freshrss.Item
-		for _, a := range p.Items {
-			if a.Categories == nil {
+		// Catch up across page boundaries after a burst of new articles.
+		for {
+			p, err := d.fetch(ctx, client)
+			if err != nil {
+				return store.Library{}, err
+			}
+			if p.missingFlags {
 				return store.Library{}, errors.New("missing FreshRSS article flags")
 			}
-			if _, ok := known[a.ID]; ok {
-				overlap = true
+			d.advance(p)
+			result.Articles = append(result.Articles, p.items...)
+			overlap := slices.ContainsFunc(p.items, func(a store.Article) bool { _, ok := known[a.ID]; return ok })
+			if overlap || d.next == "" {
+				break
 			}
-			if !received[a.ID] {
-				fresh = append(fresh, a)
-				received[a.ID] = true
-			}
 		}
-		result.Articles = append(result.Articles, cacheItems(fresh)...)
-		if overlap || p.Continuation == "" {
-			break
-		}
-		if len(fresh) == 0 {
-			return store.Library{}, errors.New("FreshRSS reading list did not advance")
-		}
-		cursor = p.Continuation
 	}
-
+	received := d.seen
 	unread, starred, err := client.FlagIDs(ctx)
 	if err != nil {
 		return store.Library{}, err
@@ -116,16 +98,23 @@ func (r *refresh) protect(rows []store.Article) {
 }
 
 func (s *shell) syncNow() {
+	if c := s.session; c != nil && c.download != nil {
+		if (c.historyFailed() || c.failure != nil) && c.canLoadRemote() {
+			s.loadOrRetry()
+		}
+		return
+	}
+	s.startSync(false)
+}
+
+func (s *shell) startSync(flagsOnly bool) {
 	c := s.session
-	if c == nil || c.client == nil || c.ctx.Err() != nil || c.syncing != nil || (c.busy && c.more) || errors.Is(c.failure, freshrss.ErrAuth) {
+	if c == nil || c.client == nil || c.ctx.Err() != nil || c.syncing != nil || errors.Is(c.failure, freshrss.ErrAuth) {
 		return
 	}
 	// Include pending writes even if their retries complete before the pull.
 	r := &refresh{edits: slices.Clone(c.pending)}
-	if c.failure != nil {
-		c.failure = nil
-		c.more = false // Keep the manual cursor, but retry uploads before paging.
-	}
+	c.failure = nil
 	c.syncing = r
 	c.syncFailure = nil
 	s.runNext()
@@ -133,9 +122,9 @@ func (s *shell) syncNow() {
 	for _, a := range s.items {
 		known[a.id] = flags{a.read, a.starred}
 	}
-	client := c.client
-	background(c.ctx, func(ctx context.Context) (store.Library, error) {
-		return fetchChanges(ctx, client, known)
+	client, limit, subs := c.client, s.historyLimit, c.subs
+	backgroundTask(c.ctx, func(ctx context.Context) (store.Library, error) {
+		return fetchChanges(ctx, client, known, limit, subs, flagsOnly)
 	}, func(changes store.Library, err error) {
 		if err != nil {
 			s.finishSync(store.Library{}, err)

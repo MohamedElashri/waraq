@@ -119,8 +119,9 @@ func checkSync(t *testing.T) {
 	defer s.Delete()
 	s.db = db
 	s.Show()
-	s.connected(&session{client: client, initial: lib, next: "manual"})
+	s.connected(&session{client: client, initial: lib})
 	c := s.session
+	c.fullHead = first
 	if !s.syncTimer.IsActive() || s.syncTimer.Interval() != 900000 {
 		t.Fatal("missing 15 minute sync timer")
 	}
@@ -160,7 +161,7 @@ func checkSync(t *testing.T) {
 	close(release)
 	waitForGUI(t, func() bool { return c.syncing == nil })
 	saved, err = db.Restore(t.Context())
-	if err != nil || c.syncFailure != nil || attempt.Load() != 2 || len(saved.Pending) != 0 || len(saved.Articles) != 5 || len(s.items) != 5 || s.items[0].id != arrival || c.next != "manual" {
+	if err != nil || c.syncFailure != nil || attempt.Load() != 2 || len(saved.Pending) != 0 || len(saved.Articles) != 5 || len(s.items) != 5 || s.items[0].id != arrival || c.fullHead != first {
 		t.Fatalf("sync retry did not reconcile articles: %v, %v", err, c.syncFailure)
 	}
 	if !saved.Articles[1].Starred || s.current.id != second || !s.current.read || !s.current.starred || !saved.Articles[2].Read || !saved.Articles[2].Starred || s.view.VerticalScrollBar().Value() != 180 {

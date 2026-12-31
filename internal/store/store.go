@@ -64,6 +64,7 @@ type Workspace struct {
 
 type sharedLayout struct {
 	Appearance
+	History            HistoryLimit
 	Timeline           Timeline
 	Workspace          Workspace
 	Geometry, Splitter []byte
@@ -71,9 +72,11 @@ type sharedLayout struct {
 
 type View struct {
 	Appearance
-	Timeline               Timeline  `json:"-"`
-	Workspace              Workspace `json:"-"`
+	History                HistoryLimit `json:"-"`
+	Timeline               Timeline     `json:"-"`
+	Workspace              Workspace    `json:"-"`
 	Scope, Search, Article string
+	FullHistoryHead        string `json:",omitempty"`
 	Scroll, ListScroll     int
 	ReaderView             bool
 	Geometry, Splitter     []byte
@@ -263,7 +266,7 @@ func (s *DB) SaveView(account int64, view View, disconnect bool) (err error) {
 	defer rollback(tx, &err)
 	layout, err := json.Marshal(sharedLayout{
 		Geometry: view.Geometry, Splitter: view.Splitter,
-		Appearance: view.Appearance, Timeline: view.Timeline, Workspace: view.Workspace,
+		Appearance: view.Appearance, History: view.History, Timeline: view.Timeline, Workspace: view.Workspace,
 	})
 	if err != nil {
 		return err
@@ -273,6 +276,9 @@ func (s *DB) SaveView(account int64, view View, disconnect bool) (err error) {
 	}
 	if account != 0 {
 		view.Appearance = Appearance{}
+		if view.History != (HistoryLimit{}) {
+			view.FullHistoryHead = ""
+		}
 		data, err := json.Marshal(view)
 		if err != nil {
 			return err

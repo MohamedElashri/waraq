@@ -66,6 +66,7 @@ type shell struct {
 	feedIcons                      map[string]*qt.QIcon
 	loadedFeedIcons                map[string]bool
 	stopIcons                      context.CancelFunc
+	historyLimit                   store.HistoryLimit
 	timeline                       store.Timeline
 	timelineMenu                   *qt.QMenu
 	active                         int
@@ -309,7 +310,7 @@ func (s *shell) connectionControls() {
 	s.syncButton.DefaultAction().SetEnabled(false)
 	s.syncTimer = qt.NewQTimer2(s.QObject)
 	s.syncTimer.OnTimeout(func() { s.syncNow(); s.checkUpdates(false) })
-	s.refresh = s.actionTool("Load older articles", "Load older articles (Ctrl+R)", s.symbol("view-refresh"), func() {
+	s.refresh = s.actionTool("Reconnect", "Sign in to update FreshRSS (Ctrl+R)", s.symbol("view-refresh"), func() {
 		if s.session != nil {
 			s.loadOrRetry()
 			return

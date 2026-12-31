@@ -57,6 +57,12 @@ To sign in, enable API access in FreshRSS and enter your server URL, username
 and **API password**. The desktop keyring can save your sign-in. The local
 article cache is unencrypted.
 
+Waraq downloads all available articles in the background by default. Choose
+**Article History** at sign-in or under **Menu > Account** to limit read history
+by article count or days. The setting applies to all accounts. Syncing or
+restarting removes older read articles locally. Waraq always keeps unread,
+starred and unsynced articles.
+
 | To | Use |
 | --- | --- |
 | Scroll or open the next unread article | **Space** |

@@ -1,8 +1,9 @@
 package main
 
 import (
-	qt "github.com/mappu/miqt/qt6"
 	"strings"
+
+	qt "github.com/mappu/miqt/qt6"
 )
 
 func (s *shell) navigationCommands(bind func(string, func()) *qt.QAction) {
@@ -33,11 +34,12 @@ func (s *shell) goToScope(key string) {
 // Walk the sidebar in display order, including collapsed folders. A feed
 // without an unread article matching the current search is not a target.
 func (s *shell) stepFeed(delta int) {
-	query := strings.ToLower(strings.TrimSpace(s.search.Text()))
+	query := searchKey(strings.TrimSpace(s.search.Text()))
+	results := s.searchRows(query)
 	feeds := make(map[string]bool)
 	for i := range s.items {
 		a := &s.items[i]
-		if !a.read && (query == "" || strings.Contains(strings.ToLower(a.name+" "+a.text), query) || strings.Contains(a.readerText, query)) {
+		if !a.read && (query == "" || results[i].hit) {
 			id := a.feedID
 			if id == "" {
 				id = a.feed
@@ -107,7 +109,7 @@ func (s *shell) switchFeed() *qt.QDialog {
 		first := -1
 		for i := range keys {
 			item := list.Item(i)
-			match := strings.Contains(strings.ToLower(item.Text()), strings.ToLower(strings.TrimSpace(q)))
+			match := strings.Contains(searchKey(item.Text()), searchKey(strings.TrimSpace(q)))
 			item.SetHidden(!match)
 			if match && first < 0 {
 				first = i

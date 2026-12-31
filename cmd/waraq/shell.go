@@ -44,6 +44,7 @@ type shell struct {
 	searchOptions                  *qt.QMenu
 	searchIcon                     *qt.QAction
 	recentSearches                 []string
+	index                          searchIndex
 	recentActions                  [10]*qt.QAction
 	share                          *qt.QMenu
 	list                           *qt.QListWidget
@@ -532,8 +533,11 @@ func (s *shell) articleList() {
 	s.preview.DefaultAction().SetIconText("Open Preview (Enter)")
 	layout.AddWidget(s.preview.QWidget)
 	list.OnItemSelectionChanged(s.selectionChanged)
-	s.search.OnTextChanged(func(string) { s.update(false) })
+	s.search.OnTextChanged(s.searchChanged)
 	s.search.OnReturnPressed(func() {
+		if s.index.cancel != nil {
+			s.update(false)
+		}
 		s.rememberSearch()
 		list.SetFocus()
 		s.openPreview()
@@ -575,6 +579,8 @@ func (a *article) labelRow(row *qt.QListWidgetItem) {
 // load accepts a newest-first snapshot. Reuse the document when its article
 // hasn't changed, even if another row has taken its old position.
 func (s *shell) load(items []article) {
+	s.stopSearch()
+	s.index.query = ""
 	items = s.ordered(items)
 	scroll := s.list.VerticalScrollBar()
 	old := scroll.Value()
@@ -668,7 +674,8 @@ func (s *shell) update(keepOpen bool) {
 		s.bulk.selected = nil
 	}
 	filter := s.filters[s.active]
-	query := strings.ToLower(strings.TrimSpace(s.search.Text()))
+	query := searchKey(strings.TrimSpace(s.search.Text()))
+	results := s.searchRows(query)
 	only := s.unreadOnly.IsChecked()
 	s.unreadOnly.SetVisible(filter.key != "unread")
 	first, selected, matches, unread := -1, -1, 0, 0
@@ -677,7 +684,7 @@ func (s *shell) update(keepOpen bool) {
 		keep := keepOpen && a == s.current
 		inScope := filter.match(a) || (keep && filter.key == "unread")
 		show := inScope && (!only || !a.read || keep) &&
-			(query == "" || strings.Contains(strings.ToLower(a.name+" "+a.text), query) || strings.Contains(a.readerText, query))
+			(query == "" || results[i].hit)
 		row := s.list.Item(i)
 		row.SetHidden(!show)
 		if !show {

@@ -57,7 +57,7 @@ func (s *DB) Trim(ctx context.Context, id int64) (err error) {
 		return tx.Commit()
 	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM articles WHERE account=? AND id IN (
-		SELECT id FROM articles a WHERE account=? AND is_read=1 AND starred=0
+		SELECT id FROM articles a WHERE account=? AND is_read=1 AND starred=0 AND read_later=0
 		AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.account=a.account AND e.article=a.id)
 		AND (? OR (published>0 AND published<?))
 		ORDER BY published DESC,id DESC LIMIT -1 OFFSET ?)`, id, id, h.Count > 0, h.Cutoff(time.Now()), h.Count)

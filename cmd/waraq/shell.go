@@ -89,6 +89,8 @@ type shell struct {
 	history                        readingHistory
 	bulk                           bulkControls
 	positions                      map[string]store.Positions
+	later                          map[string]bool
+	readLater                      *qt.QAction
 }
 
 type article struct {
@@ -378,6 +380,8 @@ func (s *shell) populateTree(subs []freshrss.Subscription) {
 	add(nil, "unread", "Unread", func(a *article) bool { return !a.read })
 	add(nil, "starred", "Starred", func(a *article) bool { return a.starred })
 
+	add(nil, "continue", "Continue Reading", func(a *article) bool { pos, _ := s.progress(a); return pos.Max > 0 })
+	add(nil, "later", "Read Later", func(a *article) bool { return s.later[a.id] })
 	s.arrangeSmartFeeds()
 	if len(s.saved) > 0 {
 		section("Saved Searches")
@@ -692,6 +696,9 @@ func (s *shell) load(items []article) {
 // A new filter starts with matching rows. While reading, keep the current
 // row through read-state changes without bypassing the feed or search.
 func (s *shell) update(keepOpen bool) {
+	if s.filters[s.active].key == "continue" {
+		s.rememberPosition()
+	}
 	s.list.BlockSignals(true)
 	if keepOpen {
 		s.counts()
@@ -744,6 +751,10 @@ func (s *shell) update(keepOpen bool) {
 		} else {
 			s.total.SetText(fmt.Sprintf("%d results", matches))
 		}
+	} else if filter.key == "continue" {
+		s.total.SetText(fmt.Sprintf("%d in progress", matches))
+	} else if filter.key == "later" {
+		s.total.SetText(fmt.Sprintf("%d saved", matches))
 	} else if unread == 0 && matches > 0 {
 		s.total.SetText("All read")
 	}
@@ -757,6 +768,10 @@ func (s *shell) update(keepOpen bool) {
 			s.empty.SetText("No matching articles\nClear the search or try another term.")
 		case only || filter.key == "unread":
 			s.empty.SetText("All caught up\nNo unread articles in this view.")
+		case filter.key == "continue":
+			s.empty.SetText("No articles in progress")
+		case filter.key == "later":
+			s.empty.SetText("Nothing saved for later\nChoose Read Later from the Article menu.")
 		case filter.key == "starred":
 			s.empty.SetText("No starred articles\nPress S on an article to save it here.")
 		case filter.key == "today":
@@ -794,6 +809,12 @@ func (s *shell) counts() {
 	counts := make(map[string]int, len(s.filters))
 	for i := range s.items {
 		a := &s.items[i]
+		if pos, _ := s.progress(a); pos.Max > 0 {
+			counts["continue"]++
+		}
+		if s.later[a.id] {
+			counts["later"]++
+		}
 		if a.read {
 			continue
 		}
@@ -827,7 +848,12 @@ func (s *shell) counts() {
 			continue
 		}
 		f.node.SetText(1, count)
-		label := qt.NewQVariant14(fmt.Sprintf("%s, %d unread", f.node.Text(0), counts[f.key]))
+		unit := "unread"
+		if f.key == "continue" || f.key == "later" {
+			unit = "articles"
+			f.node.SetToolTip(1, "Articles saved locally")
+		}
+		label := qt.NewQVariant14(fmt.Sprintf("%s, %d %s", f.node.Text(0), counts[f.key], unit))
 		f.node.SetData(0, int(qt.AccessibleTextRole), label)
 		label.Delete()
 	}
@@ -863,6 +889,8 @@ func (s *shell) updateActions() {
 	a := s.current
 	s.preview.SetVisible(a != nil && !a.read && s.currentVisit() == nil && len(s.bulk.selected) < 2)
 	s.preview.DefaultAction().SetEnabled(!s.bulk.saving && a != nil && len(s.bulk.selected) < 2)
+	s.readLater.SetEnabled(a != nil && len(s.bulk.selected) < 2)
+	s.readLater.SetChecked(a != nil && s.later[a.id])
 	s.focusAction.SetEnabled(a != nil)
 	if a == nil {
 		s.focusAction.SetChecked(false)

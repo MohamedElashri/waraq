@@ -102,6 +102,9 @@ func (s *shell) prepareReader() {
 		p.reset(a)
 		if a != nil && a.readerHTML != "" {
 			p.on = s.readerMatch(searchKey(strings.TrimSpace(s.search.Text()))) || (s.session != nil && s.session.readerFeeds[a.feedID])
+			if s.filters[s.active].key == "continue" {
+				_, p.on = s.progress(a)
+			}
 		}
 	}
 	s.readerActions()

@@ -186,6 +186,8 @@ func (s *shell) rememberPosition() {
 		s.positions = make(map[string]store.Positions)
 	}
 	s.positions[s.current.id] = p
+	s.counts()
+	s.list.Viewport().Update()
 }
 
 func (s *shell) restorePosition() {
@@ -200,4 +202,43 @@ func (s *shell) scrollToPosition(pos store.Position) {
 		offset = int(float64(pos.Scroll)*float64(s.articleRange())/float64(pos.Max) + 0.5)
 	}
 	s.view.VerticalScrollBar().SetValue(offset)
+}
+
+// Prefer an unfinished Reader View when its text is still cached.
+func (s *shell) progress(a *article) (store.Position, bool) {
+	p, ok := s.positions[a.id]
+	if !ok {
+		p = a.positions
+	}
+	if a.readerHTML != "" && p.Reader.Scroll > 0 && p.Reader.Scroll < p.Reader.Max {
+		return p.Reader, true
+	}
+	if p.Feed.Scroll > 0 && p.Feed.Scroll < p.Feed.Max {
+		return p.Feed, false
+	}
+	return store.Position{}, false
+}
+
+func (s *shell) toggleLater() {
+	if s.current == nil {
+		return
+	}
+	id := s.current.id
+	value := !s.later[id]
+	if s.session != nil {
+		if err := s.db.SetReadLater(s.session.account, id, value); err != nil {
+			s.readLater.SetChecked(!value)
+			s.StatusBar().ShowMessage2("Could not save Read Later. Check local storage.", 4000)
+			return
+		}
+	}
+	if s.later == nil {
+		s.later = map[string]bool{}
+	}
+	if value {
+		s.later[id] = true
+	} else {
+		delete(s.later, id)
+	}
+	s.update(true)
 }

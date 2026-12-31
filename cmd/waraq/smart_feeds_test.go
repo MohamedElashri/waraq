@@ -29,7 +29,7 @@ func checkSmartFeeds(t *testing.T) {
 		return d, qt.UnsafeNewQListWidget(focus.UnsafePointer())
 	}
 	d, list := open()
-	if list.Count() != 4 || list.Item(0).Flags()&qt.ItemIsUserCheckable != 0 || list.Item(0).CheckState() != qt.Checked {
+	if list.Count() != 6 || list.Item(0).Flags()&qt.ItemIsUserCheckable != 0 || list.Item(0).CheckState() != qt.Checked {
 		t.Fatal("All articles must stay visible")
 	}
 	list.Item(2).SetCheckState(qt.Unchecked)
@@ -51,7 +51,7 @@ func checkSmartFeeds(t *testing.T) {
 	}
 	d.Accept()
 	events()
-	if !slices.Equal(s.workspace.SmartFeedOrder, []string{"today", "all", "unread", "starred"}) ||
+	if !slices.Equal(s.workspace.SmartFeedOrder, []string{"today", "all", "unread", "starred", "continue", "later"}) ||
 		!s.filters[2].node.IsHidden() || s.tree.TopLevelItem(1).Text(0) != "Today" {
 		t.Fatal("smart feed visibility or order was lost")
 	}

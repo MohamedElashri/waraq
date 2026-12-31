@@ -31,7 +31,7 @@ type Article struct {
 	ReaderHTML, ReaderText          string
 	Positions                       Positions
 	Published                       int64
-	Read, Starred                   bool
+	Read, Starred, Later            bool
 }
 
 type Edit struct {
@@ -230,6 +230,10 @@ ALTER TABLE edits ADD COLUMN original INTEGER;
 ALTER TABLE edits ADD COLUMN upload_at INTEGER NOT NULL DEFAULT 0;
 PRAGMA user_version=7;`
 
+const schemaV8 = `
+ALTER TABLE articles ADD COLUMN read_later INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version=8;`
+
 func (s *DB) migrate() (err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -275,7 +279,12 @@ func (s *DB) migrate() (err error) {
 		if _, err = tx.Exec(schemaV7); err != nil {
 			return err
 		}
+		fallthrough
 	case 7:
+		if _, err = tx.Exec(schemaV8); err != nil {
+			return err
+		}
+	case 8:
 	default:
 		return fmt.Errorf("unsupported library version %d", version)
 	}
@@ -475,4 +484,16 @@ func (s *DB) CancelUnsent(ctx context.Context, account int64, revisions []int64)
 		restored = append(restored, e)
 	}
 	return restored, tx.Commit()
+}
+
+func (s *DB) SetReadLater(account int64, id string, later bool) error {
+	result, err := s.db.Exec("UPDATE articles SET read_later=? WHERE account=? AND id=?", later, account, id)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return err
 }

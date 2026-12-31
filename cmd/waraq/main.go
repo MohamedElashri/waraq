@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 
 	qt "github.com/mappu/miqt/qt6"
@@ -89,6 +90,7 @@ func newReader(parent *qt.QWidget, open func(*qt.QUrl) bool) *qt.QTextBrowser {
 	view.SetOpenLinks(false)
 	view.SetOpenExternalLinks(false)
 	view.SetAcceptDrops(false)
+	setReaderHoverCursor(view)
 	// Keep display-only Unicode isolates out of copied commands and URLs.
 	view.OnCreateMimeDataFromSelection(func(super func() *qt.QMimeData) *qt.QMimeData {
 		data := super()
@@ -118,6 +120,81 @@ func newReader(parent *qt.QWidget, open func(*qt.QUrl) bool) *qt.QTextBrowser {
 	view.SetAutoFillBackground(true)
 	setTypography(view, defaultAppearance())
 	return view
+}
+
+func setReaderHoverCursor(view *qt.QTextBrowser) {
+	viewport := view.Viewport()
+	viewport.SetMouseTracking(true)
+	update := func(point *qt.QPointF) {
+		runtime.SetFinalizer(point, nil)
+		defer point.Delete()
+		next := readerCursorAt(view, point)
+		current := viewport.Cursor()
+		runtime.SetFinalizer(current, nil)
+		shape := current.Shape()
+		current.Delete()
+		if next != shape {
+			cursor := qt.NewQCursor2(next)
+			defer cursor.Delete()
+			viewport.SetCursor(cursor)
+		}
+	}
+	onMouse := func(super func(*qt.QMouseEvent), event *qt.QMouseEvent) {
+		super(event)
+		if event.Buttons() == qt.NoButton {
+			update(event.Position())
+		}
+	}
+	view.OnMouseMoveEvent(onMouse)
+	view.OnMouseReleaseEvent(onMouse)
+
+	// Scrolling or replacing an article can move different content under a
+	// stationary pointer without sending a mouse move event.
+	refresh := func() {
+		if viewport.UnderMouse() && qt.QGuiApplication_MouseButtons() == qt.NoButton {
+			point := viewport.MapFromGlobalWithQPoint(qt.QCursor_Pos())
+			update(qt.NewQPointF2(point))
+		}
+	}
+	view.OnScrollContentsBy(func(super func(int, int), dx, dy int) {
+		super(dx, dy)
+		refresh()
+	})
+	view.OnTextChanged(refresh)
+}
+
+func readerCursorAt(view *qt.QTextBrowser, point *qt.QPointF) qt.CursorShape {
+	horizontal := view.HorizontalScrollBar()
+	x := horizontal.Value()
+	if view.IsRightToLeft() {
+		x = horizontal.Maximum() - x
+	}
+	point.SetX(point.X() + float64(x))
+	point.SetY(point.Y() + float64(view.VerticalScrollBar().Value()))
+	doc := view.Document()
+	layout := doc.DocumentLayout()
+	flags := view.TextInteractionFlags()
+	if flags&qt.LinksAccessibleByMouse != 0 && layout.AnchorAt(point) != "" {
+		return qt.PointingHandCursor
+	}
+	if flags&qt.TextSelectableByMouse == 0 {
+		return qt.ArrowCursor
+	}
+	pos := layout.HitTest(point, qt.ExactHit)
+	if pos < 0 {
+		return qt.ArrowCursor
+	}
+	character := doc.CharacterAt(pos)
+	defer character.Delete()
+	runtime.SetFinalizer(character, nil)
+	// ExactHit limits the cursor to a laid-out line, including gaps
+	// between words. Ignore inline objects and line or paragraph ends.
+	switch rune(character.Row())<<8 | rune(character.Cell()) {
+	case 0, '\ufffc', '\u2028', '\u2029':
+		return qt.ArrowCursor
+	default:
+		return qt.IBeamCursor
+	}
 }
 
 func showArticle(view *qt.QTextBrowser, a *article) {

@@ -16,7 +16,7 @@ type historyDownload struct {
 	limit              store.HistoryLimit
 	cutoff             int64
 	head, stopAt, next string
-	started            bool
+	started, reconcile bool
 	seen, cursors      map[string]bool
 	read               int
 	failed             bool
@@ -133,11 +133,15 @@ func (s *shell) downloadPage(c *session) {
 func (s *shell) finishDownload(c *session) {
 	d := c.download
 	c.download = nil
-	if d.limit != (store.HistoryLimit{}) {
-		// Include older unread and starred items outside the requested window.
-		s.startSync(true)
-		return
+	if d.limit == (store.HistoryLimit{}) {
+		c.fullHead = d.head
+		if !d.reconcile {
+			s.runNext()
+			return
+		}
 	}
-	c.fullHead = d.head
-	s.runNext()
+	// Continuations preserve existing rows, so older cached flags may be
+	// stale even when the import ran to the end. Limited imports also need
+	// unread and starred items from outside the retention window.
+	s.startSync(true)
 }

@@ -253,6 +253,7 @@ func (s *shell) login(saved bool) {
 				return nil, errors.New("could not save the local library")
 			}
 			d.stopAt = next.initial.View.FullHistoryHead
+			d.reconcile = len(next.initial.Articles) > len(first.items)
 			d.advance(first)
 			next.download = d
 		}

@@ -213,6 +213,10 @@ func checkShell(t *testing.T) {
 func checkMenus(t *testing.T) {
 	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { t.Fatal("menu opened a link without an explicit request"); return false })
 	defer s.Delete()
+	// Leave room between the button and the screen edge so clipping can't
+	// disguise a popup anchored to the wrong side of the button.
+	s.Resize(610, 520)
+	s.Move(38, 12)
 	s.Show()
 	events := qt.QCoreApplication_ProcessEvents
 	events()
@@ -227,19 +231,60 @@ func checkMenus(t *testing.T) {
 		qt.QCoreApplication_SendEvent(target.QObject, e.QEvent)
 		events()
 	}
+	button := s.tools.menu
+	checkAnchor := func(method string) {
+		t.Helper()
+		corner := button.MapToGlobalWithQPoint(button.Rect().BottomRight())
+		popup := s.menu.FrameGeometry()
+		if !s.menu.IsVisible() || popup.Right() != corner.X() || popup.Top() != corner.Y()+1 {
+			t.Errorf("%s menu top right (%d,%d), want (%d,%d) below button", method, popup.Right(), popup.Top(), corner.X(), corner.Y()+1)
+		}
+	}
 	press(qt.Key_F10, qt.NoModifier, "")
 	if !s.menu.IsVisible() {
 		t.Fatal("F10 did not show application menu")
 	}
+	checkAnchor("F10")
 	if s.syncButton.DefaultAction().IsEnabled() || !s.refresh.DefaultAction().IsEnabled() {
 		t.Fatal("wrong connection actions in sample mode")
 	}
 	s.menu.Close()
 	events()
+	// Native tool button menus may run a nested event loop during Click.
+	dismiss := qt.NewQTimer2(s.QObject)
+	dismiss.SetSingleShot(true)
+	dismiss.OnTimeout(func() { s.menu.Close() })
+	dismiss.Start(0)
+	button.Click()
+	dismiss.Stop()
+	events()
+	checkAnchor("click")
+	s.menu.Close()
+	events()
+	if s.menu.IsVisible() || button.IsDown() {
+		t.Fatal("application menu did not dismiss cleanly")
+	}
 	press(qt.Key_F1, qt.NoModifier, "")
 	dialog := qt.QApplication_ActiveModalWidget()
 	if dialog == nil || dialog.WindowTitle() != "Keyboard Shortcuts" {
 		t.Fatal("F1 did not open shortcut help")
+	}
+	dialog.Resize(580, 320)
+	events()
+	focus := dialog.FocusWidget()
+	if focus == nil || !focus.Inherits("QScrollArea") {
+		t.Fatal("shortcut help must support keyboard scrolling on short displays")
+	}
+	scroll := qt.UnsafeNewQScrollArea(focus.UnsafePointer())
+	press(qt.Key_PageDown, qt.NoModifier, "")
+	if dialog.Height() > 320 || scroll.VerticalScrollBar().Value() == 0 {
+		t.Fatal("shortcuts do not fit or scroll on a short display")
+	}
+	press(qt.Key_Tab, qt.NoModifier, "")
+	closeButton := dialog.FocusWidget()
+	if closeButton == nil || !closeButton.Inherits("QPushButton") || !closeButton.IsVisible() ||
+		!dialog.Rect().ContainsWithQPoint(closeButton.MapTo2(dialog, closeButton.Rect().BottomRight())) {
+		t.Fatal("Close is not accessible below the shortcuts")
 	}
 	dialog.Close()
 	events()
@@ -280,6 +325,22 @@ func checkMenus(t *testing.T) {
 	}
 	s.articleMenu.Close()
 	events()
+
+	press(qt.Key_F11, qt.NoModifier, "")
+	press(qt.Key_F10, qt.ShiftModifier, "")
+	popup := qt.QApplication_ActivePopupWidget()
+	if popup == nil || !popup.Inherits("QMenu") || s.current.read ||
+		!slices.ContainsFunc(popup.Actions(), func(a *qt.QAction) bool { return a.Text() == "Copy Article Link" }) {
+		t.Fatal("Shift+F10 did not show reader actions for the preview")
+	}
+	escape := qt.NewQKeyEvent(qt.QEvent__KeyPress, int(qt.Key_Escape), qt.ShiftModifier)
+	defer escape.Delete()
+	qt.QCoreApplication_SendEvent(popup.QObject, escape.QEvent)
+	events()
+	if qt.QApplication_ActivePopupWidget() != nil || !s.focusAction.IsChecked() {
+		t.Fatal("Escape with a retained Shift modifier should dismiss only the reader menu")
+	}
+	press(qt.Key_Escape, qt.NoModifier, "")
 
 	pos := s.list.VisualItemRect(s.list.Item(1)).Center()
 	viewport := s.list.Viewport()

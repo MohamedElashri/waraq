@@ -20,6 +20,13 @@ func columnSizes() []int {
 	return []int{1700, 2500, 5800}
 }
 
+// Size new windows in logical pixels, leaving room for window decorations.
+func fitWindow(window *qt.QWidget, width, height int) {
+	available := window.Screen().AvailableSize()
+	unit := window.FontMetrics().LineSpacing()
+	window.Resize(min(width, available.Width()-2*unit), min(height, available.Height()-4*unit))
+}
+
 func (s *shell) layoutCommands() {
 	menu := s.menu.AddMenuWithTitle("Layout")
 	s.layoutMenu = menu
@@ -88,6 +95,20 @@ func (s *shell) paneTabOrder() {
 	qt.QWidget_SetTabOrder(s.list.QWidget, s.view.QWidget)
 }
 
+// F9 and F11 can change line wrapping. Measure the laid-out document on
+// both sides of the resize, since Qt estimates the range for long stories.
+func (s *shell) showPanes(library, timeline bool) {
+	pos := s.scrollPosition()
+	s.libraryPane.SetVisible(library)
+	s.listPane.SetVisible(timeline)
+	s.splitter.Refresh()
+	if s.workspace.Layout == stacked {
+		s.stack.Refresh()
+	}
+	s.fitToolbar()
+	s.scrollToPosition(pos)
+}
+
 // Move the same three panes so layout switches never reload articles, issue
 // requests, change selection or add history entries.
 func (s *shell) arrangePanes(name string) {
@@ -95,8 +116,7 @@ func (s *shell) arrangePanes(name string) {
 		name = columns
 	}
 	focus := s.FocusWidget()
-	bar := s.view.VerticalScrollBar()
-	pos, limit := bar.Value(), s.articleRange()
+	pos := s.scrollPosition()
 	oldHeight := s.rowHeight()
 	top := s.list.VerticalScrollBar().Value()
 	s.SetUpdatesEnabled(false)
@@ -158,9 +178,7 @@ func (s *shell) arrangePanes(name string) {
 	} else {
 		s.list.DoItemsLayout()
 	}
-	if limit > 0 && pos > 0 {
-		bar.SetValue(int(float64(pos)*float64(s.articleRange())/float64(limit) + 0.5))
-	}
+	s.scrollToPosition(pos)
 }
 
 // In the mirrored layout the library is to the right of the timeline.

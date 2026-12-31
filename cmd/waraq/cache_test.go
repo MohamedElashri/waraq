@@ -103,6 +103,17 @@ func checkOffline(t *testing.T) {
 	if !restored.current.read || !restored.current.starred || len(restored.session.pending) != 2 {
 		t.Fatal("lost offline flags or pending changes")
 	}
+	emptySearch := lib.View
+	emptySearch.Search, emptySearch.Article = "surveyx", ""
+	restored.resetLibrary(lib.Subscriptions, articles(lib.Subscriptions, lib.Articles), emptySearch)
+	qt.QCoreApplication_ProcessEvents()
+	if restored.current != nil || !restored.search.HasFocus() || restored.search.HasSelectedText() {
+		t.Fatal("an empty saved search should reopen ready to edit")
+	}
+	restored.search.Backspace()
+	if restored.search.Text() != "survey" || restored.current == nil {
+		t.Fatal("correcting a saved query did not recover its matches")
+	}
 	restored.account.Click()
 	hidden, err := db.Restore(t.Context())
 	if err != nil || hidden.ID != 0 || restored.search.Text() != "" || restored.current != nil || len(restored.items) != 0 || !restored.signIn.demo.IsVisible() {

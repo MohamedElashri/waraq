@@ -58,12 +58,11 @@ func (s *shell) applyAppearance(a store.Appearance) {
 
 // Reflow the current story without treating a style or byline change as navigation.
 func (s *shell) rerender() {
-	scroll := s.view.VerticalScrollBar()
-	old, limit := scroll.Value(), scroll.Maximum()
+	pos := s.scrollPosition()
 	setTypography(s.view, s.appearance)
 	s.render()
-	if limit > 0 {
-		scroll.SetValue(old * scroll.Maximum() / limit)
+	if pos.Max > 0 {
+		s.scrollToPosition(pos)
 	}
 }
 

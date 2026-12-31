@@ -213,7 +213,9 @@ func checkFeedIcons(t *testing.T) {
 		}
 	}
 	check()
-	if s.view.TextCursor().SelectedText() != "One" || s.current.read {
+	cursor := s.view.TextCursor()
+	defer releaseCursor(cursor)
+	if cursor.SelectedText() != "One" || s.current.read {
 		t.Fatal("loading the header icon lost the active find match or marked a preview read")
 	}
 	s.closeArticleFind()

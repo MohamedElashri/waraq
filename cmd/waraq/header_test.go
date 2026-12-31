@@ -27,10 +27,15 @@ func checkArticleHeader(t *testing.T) {
 		setTypography(view, appearance)
 		showArticle(view, &a)
 		doc := view.Document()
+		feed := doc.Find(a.feed)
+		defer releaseCursor(feed)
 		byline := doc.Find("By " + a.author)
+		defer releaseCursor(byline)
 		title := doc.Find(a.name)
+		defer releaseCursor(title)
 		date := doc.Find(a.published.Local().Format("2 Jan 2006, 15:04"))
-		if byline.IsNull() || title.IsNull() || date.IsNull() || byline.Position() <= doc.Find(a.feed).Position() ||
+		defer releaseCursor(date)
+		if byline.IsNull() || title.IsNull() || date.IsNull() || byline.Position() <= feed.Position() ||
 			byline.Position() >= title.Position() || title.Position() >= date.Position() {
 			t.Fatalf("unexpected %s header order %q", theme, view.ToPlainText())
 		}
@@ -52,9 +57,14 @@ func checkArticleHeader(t *testing.T) {
 		setTypography(view, appearance)
 		showArticle(view, &a)
 		doc := view.Document()
-		title := doc.Find(a.name).CharFormat().Font()
-		date := doc.Find(a.published.Local().Format("2 Jan 2006, 15:04")).CharFormat().Font()
-		body := doc.Find("Body").CharFormat().Font()
+		font := func(text string) *qt.QFont {
+			cursor := doc.Find(text)
+			defer releaseCursor(cursor)
+			return cursor.CharFormat().Font()
+		}
+		title := font(a.name)
+		date := font(a.published.Local().Format("2 Jan 2006, 15:04"))
+		body := font("Body")
 		if title.PointSize() <= body.PointSize() || body.PointSize() != size || date.PointSize() >= size ||
 			date.Weight() != qt.QFont__Medium {
 			t.Fatalf("lost header hierarchy at %d pt: title %d, body %d, date %d (%d)", size,
@@ -95,6 +105,7 @@ func checkLateHeaderIcon(t *testing.T, author string) {
 	bar := s.view.VerticalScrollBar()
 	middle := s.articleRange() / 2
 	cursor := s.view.Document().Find("must wrap")
+	defer releaseCursor(cursor)
 	// Select backwards. The icon adds a character before both endpoints.
 	start, end := cursor.SelectionStart(), cursor.SelectionEnd()
 	cursor.SetPosition(end)
@@ -122,6 +133,7 @@ func checkLateHeaderIcon(t *testing.T, author string) {
 			t.Errorf("header icon changed the preview: offset %d, want %d, read %v", bar.Value(), middle, s.current.read)
 		}
 		got := s.view.TextCursor()
+		defer releaseCursor(got)
 		if got.SelectedText() != "must wrap" || got.Position() >= got.Anchor() {
 			t.Errorf("header icon lost the original backwards text selection")
 		}

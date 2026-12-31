@@ -45,6 +45,7 @@ func main() {
 	configureDesktop()
 	qt.QCoreApplication_SetApplicationVersion(version)
 	window := newShell(nil, qt.QDesktopServices_OpenUrl)
+	fitWindow(window.QWidget, window.Width(), window.Height())
 	window.signIn.OnRejected(func() {
 		if !window.IsVisible() {
 			qt.QCoreApplication_Quit()

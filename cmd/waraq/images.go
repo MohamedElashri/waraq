@@ -142,11 +142,13 @@ func (s *shell) redrawImages() {
 		point := qt.NewQPoint2(0, s.view.FontMetrics().Height())
 		defer point.Delete()
 		anchor := s.view.CursorForPosition(point)
+		defer releaseCursor(anchor)
 		paragraph = anchor.Block().Text()
 		number, within = anchor.BlockNumber(), anchor.PositionInBlock()
 		top = s.view.CursorRect(anchor).Top()
 	}
 	cursor := s.view.TextCursor()
+	defer releaseCursor(cursor)
 	anchor, position := cursor.Anchor(), cursor.Position()
 	selected := cursor.SelectedText()
 	length := s.view.Document().CharacterCount()

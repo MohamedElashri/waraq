@@ -10,7 +10,7 @@ import (
 )
 
 func (s *shell) readerPane(open func(*qt.QUrl) bool) {
-	layout := s.pane(330)
+	layout := s.pane(222)
 	s.imageCommands()
 	s.view = newReader(nil, open)
 	s.view.OnAnchorClicked(s.enlargeImage)
@@ -125,8 +125,6 @@ func (s *shell) toolbar(open func(*qt.QUrl) bool) {
 		menu.SetToolButtonStyle(qt.ToolButtonIconOnly)
 	}
 	menu.SetAccessibleName("Application menu")
-	menu.SetMenu(s.menu)
-	menu.SetPopupMode(qt.QToolButton__InstantPopup)
 	s.shortcuts(menu, mode, open)
 	s.setupToolbar(bar, menu, []toolbarItem{
 		{"sync", "Sync Now", "connection", s.syncButton},
@@ -244,17 +242,25 @@ func (s *shell) listKeys() {
 			} else {
 				super(e)
 			}
-		case qt.Key_Down:
-			s.step(1)
-		case qt.Key_Up:
-			s.step(-1)
 		case qt.Key_Return, qt.Key_Enter:
 			s.selectRow(s.list.CurrentRow())
 		case qt.Key_J, qt.Key_K, qt.Key_S, qt.Key_M, qt.Key_O, qt.Key_N:
 			// Disabled actions must not fall through to Qt's title search.
 			return
 		default:
+			// Qt navigates from the focused row, which can differ from the
+			// preview. Only fall back to the reader when its row left Unread.
 			before := s.list.CurrentRow()
+			if before < 0 {
+				switch qt.Key(e.Key()) {
+				case qt.Key_Down:
+					s.step(1)
+					return
+				case qt.Key_Up:
+					s.step(-1)
+					return
+				}
+			}
 			super(e)
 			if row := s.list.CurrentRow(); row != before {
 				s.selectRow(row)

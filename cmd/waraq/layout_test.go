@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	qt "github.com/mappu/miqt/qt6"
@@ -11,6 +12,8 @@ import (
 
 func checkWorkspace(t *testing.T) {
 	t.Helper()
+	checkWindowFit(t)
+	checkPaneReflow(t)
 	events := qt.QCoreApplication_ProcessEvents
 	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
 	defer s.Delete()
@@ -190,4 +193,62 @@ func checkWorkspace(t *testing.T) {
 		t.Fatalf("reset columns got %v, want %v", restored.splitter.Sizes(), defaults)
 	}
 	restored.Close()
+}
+
+func checkWindowFit(t *testing.T) {
+	s := newShell(nil, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	screen := s.Screen().AvailableSize()
+	fitWindow(s.QWidget, s.Width(), s.Height())
+	s.showLibrary(store.Library{})
+	s.signIn.demo.Click()
+	qt.QCoreApplication_ProcessEvents()
+	if s.Width() > screen.Width() || s.Height() > screen.Height() {
+		t.Fatal("first launch exceeded the available desktop")
+	}
+	s.Resize(640, 420)
+	qt.QCoreApplication_ProcessEvents()
+	if s.Width() > 640 || !s.tools.menu.IsVisible() || !s.search.IsVisible() {
+		t.Fatal("narrow window must fit the toolbar and all three panes")
+	}
+	s.Resize(1200, 780)
+	s.showAppearance()
+	qt.QCoreApplication_ProcessEvents()
+	d := qt.QApplication_ActiveModalWidget()
+	if d == nil || d.Width() > screen.Width() || d.Height() > screen.Height() {
+		t.Fatal("Reader Appearance exceeded the available desktop")
+	}
+	d.Close()
+	s.Close()
+}
+
+func checkPaneReflow(t *testing.T) {
+	body := strings.Repeat("<p>A long paragraph that wraps differently when the library or the timeline is hidden.</p>", 120)
+	s := newShell([]article{{id: "long", name: "Long story", html: body}}, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Resize(838, 560)
+	s.Show()
+	events := qt.QCoreApplication_ProcessEvents
+	events()
+	bar := s.view.VerticalScrollBar()
+	bar.SetValue(s.articleRange() / 2)
+	check := func(action string) {
+		t.Helper()
+		events()
+		middle := s.articleRange() / 2
+		if middle <= 0 || bar.Value() < middle-2 || bar.Value() > middle+2 {
+			t.Fatalf("%s moved the reader to %d, want near %d", action, bar.Value(), middle)
+		}
+	}
+	s.showLibraryAction.Trigger()
+	check("hide library")
+	s.showLibraryAction.Trigger()
+	check("restore library")
+	s.focusAction.Trigger()
+	check("reading mode")
+	s.focusAction.Trigger()
+	check("restore timeline")
+	s.zoom(1)
+	check("zoom")
+	s.Close()
 }

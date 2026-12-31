@@ -30,7 +30,9 @@ func checkAppearance(t *testing.T) {
 	}
 	palette := s.list.Palette()
 	background := palette.ColorWithCr(qt.QPalette__Base).Name()
-	initial := s.view.Document().Find("waterline").BlockFormat()
+	initialCursor := s.view.Document().Find("waterline")
+	initial := initialCursor.BlockFormat()
+	releaseCursor(initialCursor)
 	before := s.view.Viewport().Width()
 	a := defaultAppearance()
 	a.Theme, a.ColumnWidth, a.LineSpacing, a.ParagraphSpacing = "Dark", "Narrow", "Relaxed", "Compact"
@@ -50,6 +52,7 @@ func checkAppearance(t *testing.T) {
 	qt.QCoreApplication_ProcessEvents()
 	doc := s.view.Document()
 	body := doc.Find("waterline")
+	defer releaseCursor(body)
 	format := body.BlockFormat()
 	if body.CharFormat().FontPointSize() != 14 || doc.DefaultFont().Family() != a.FontFamily ||
 		format.LineHeight2() <= initial.LineHeight2() || format.BottomMargin() >= initial.BottomMargin() {

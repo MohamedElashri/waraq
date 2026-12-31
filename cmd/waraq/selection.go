@@ -99,6 +99,8 @@ func (s *shell) restoreSelection(current int) {
 		}
 		if len(kept) > 1 {
 			b.selected = kept
+			// The range endpoint can differ from the article in the reader.
+			current = s.list.CurrentRow()
 			if current < 0 || !kept[s.items[current].id] {
 				current = first
 			}

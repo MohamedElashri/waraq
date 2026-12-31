@@ -15,6 +15,7 @@ import (
 
 func checkSelection(t *testing.T) {
 	t.Helper()
+	checkTimelineFocus(t)
 	items := sampleLibrary()
 	for _, i := range []int{0, 2, 3} {
 		items[i].text += " probe"
@@ -115,6 +116,41 @@ func checkSelection(t *testing.T) {
 		t.Fatal("undo history not bounded")
 	}
 	s.Close()
+}
+
+func checkTimelineFocus(t *testing.T) {
+	s := newShell(demoLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	s.list.SetFocus()
+	qt.QCoreApplication_ProcessEvents()
+	key := func(k qt.Key, mod qt.KeyboardModifier) {
+		e := qt.NewQKeyEvent(qt.QEvent__KeyPress, int(k), mod)
+		defer e.Delete()
+		qt.QCoreApplication_SendEvent(s.list.QObject, e.QEvent)
+		qt.QCoreApplication_ProcessEvents()
+	}
+	key(qt.Key_Down, qt.ShiftModifier)
+	key(qt.Key_Down, qt.ShiftModifier)
+	key(qt.Key_Down, qt.NoModifier)
+	if s.current.id != "arabic" || s.items[1].read || len(s.bulk.selected) != 0 {
+		t.Fatal("Down after a range should advance from its endpoint without reading skipped articles")
+	}
+	key(qt.Key_Home, qt.NoModifier)
+	key(qt.Key_Down, qt.ShiftModifier)
+	key(qt.Key_Down, qt.ShiftModifier)
+	key(qt.Key_S, qt.NoModifier)
+	if s.list.CurrentRow() != 2 || s.current.id != "offline" || s.items[2].read {
+		t.Fatal("starring the group moved the keyboard focus or opened an article")
+	}
+	s.loadDemoArticle()
+	if s.list.CurrentRow() != 3 || len(s.bulk.selected) != 3 {
+		t.Fatal("a new arrival moved the focus to a different article")
+	}
+	key(qt.Key_Return, qt.NoModifier)
+	if s.current.id != "paging" || !s.current.read {
+		t.Fatal("Enter should open the focused article after refresh")
+	}
 }
 
 func checkBatchSync(t *testing.T) {

@@ -17,10 +17,18 @@ func (s *shell) setupSearch() {
 	s.searchIcon = field.AddAction2(s.symbol("edit-find"), qt.QLineEdit__LeadingPosition)
 	s.searchIcon.SetToolTip("Search options and recent searches (Alt+Down)")
 	menu := qt.NewQMenu4("Search Options", s.QWidget)
+	allowModifiedEscape(menu, qt.AltModifier)
 	s.searchOptions = menu
-	s.setupSearchOptions()
+	refresh := s.setupSearchOptions()
 	popup := func() {
-		point := qt.NewQPoint2(0, field.Height())
+		// Recent queries can make the menu wider than the field.
+		refresh()
+		offset := field.Width() - menu.SizeHint().Width()
+		x := min(0, offset)
+		if field.IsRightToLeft() {
+			x = max(0, offset)
+		}
+		point := qt.NewQPoint2(x, field.Height())
 		defer point.Delete()
 		menu.Popup(field.MapToGlobalWithQPoint(point))
 	}
@@ -36,7 +44,9 @@ func (s *shell) setupSearch() {
 	})
 	field.OnFocusOutEvent(func(super func(*qt.QFocusEvent), e *qt.QFocusEvent) {
 		super(e)
-		s.sizeSearch(false)
+		if e.Reason() != qt.PopupFocusReason {
+			s.sizeSearch(false)
+		}
 	})
 	field.OnEditingFinished(s.rememberSearch)
 }
@@ -85,7 +95,7 @@ func (s *shell) clearSearches() {
 	}
 }
 
-func (s *shell) setupSearchOptions() {
+func (s *shell) setupSearchOptions() func() {
 	menu := s.searchOptions
 	add := func(label string, fn func()) *qt.QAction {
 		a := qt.NewQAction5(label, menu.QObject)
@@ -120,7 +130,7 @@ func (s *shell) setupSearchOptions() {
 	}
 	menu.AddSeparator()
 	forget := add("Clear Recent Searches", s.clearSearches)
-	menu.OnAboutToShow(func() {
+	refresh := func() {
 		all.SetEnabled(s.active != 0 || s.unreadOnly.IsChecked())
 		unread := s.filters[s.active].key == "unread"
 		only.SetChecked(s.unreadOnly.IsChecked() || unread)
@@ -135,5 +145,7 @@ func (s *shell) setupSearchOptions() {
 				action.SetText(strings.ReplaceAll(label, "&", "&&"))
 			}
 		}
-	})
+	}
+	menu.OnAboutToShow(refresh)
+	return refresh
 }

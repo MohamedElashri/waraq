@@ -2,11 +2,19 @@ package main
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"unicode/utf16"
 
 	qt "github.com/mappu/miqt/qt6"
 )
+
+// MIQT attaches a Go finalizer to cursor values returned by Qt. Destroy
+// them on the GUI thread because Qt unregisters them from the live document.
+func releaseCursor(cursor *qt.QTextCursor) {
+	runtime.SetFinalizer(cursor, nil)
+	cursor.Delete()
+}
 
 type articleFind struct {
 	bar            *qt.QWidget
@@ -139,6 +147,7 @@ func (s *shell) searchArticle() {
 		f.count.SetText("No matches")
 	}
 	cursor := s.view.TextCursor()
+	defer releaseCursor(cursor)
 	if cursor.HasSelection() {
 		scroll := s.view.VerticalScrollBar()
 		position := scroll.Value()
@@ -170,6 +179,7 @@ func (s *shell) showArticleMatch() {
 	f := &s.find
 	start := f.starts[f.index]
 	cursor := s.view.TextCursor()
+	defer releaseCursor(cursor)
 	cursor.SetPosition(start)
 	cursor.SetPosition2(start+f.length, qt.QTextCursor__KeepAnchor)
 	s.view.SetTextCursor(cursor)

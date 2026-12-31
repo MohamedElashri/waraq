@@ -120,7 +120,15 @@ func (s *shell) resetLibrary(subs []freshrss.Subscription, items []article, v st
 		break
 	}
 	s.load(items)
-	s.list.SetFocus()
+	switch {
+	case s.list.IsVisible():
+		s.list.SetFocus()
+	case s.current != nil:
+		s.view.SetFocus()
+	case v.Search != "":
+		s.search.SetFocus()
+		s.search.SetCursorPosition(cursorLength(v.Search))
+	}
 	s.list.DoItemsLayout()
 	s.list.VerticalScrollBar().SetValue(v.ListScroll)
 	if s.current != nil && s.current.id == v.Article {
@@ -137,6 +145,9 @@ func (s *shell) selectScope(key string) {
 	for i, f := range s.filters {
 		if f.key == key && !s.smartFeedHidden(key) {
 			s.tree.BlockSignals(true)
+			if folder := f.node.Parent(); folder != nil {
+				folder.SetExpanded(true)
+			}
 			s.tree.SetCurrentItem(f.node)
 			s.tree.BlockSignals(false)
 			s.active = i

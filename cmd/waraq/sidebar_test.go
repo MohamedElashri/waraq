@@ -37,6 +37,19 @@ func checkSidebar(t *testing.T) {
 	if tree.CurrentItem().Text(0) != "Outdoors" || s.filters[s.active].key != "folder:Outdoors" {
 		t.Fatal("arrow navigation stopped on the Subscriptions heading")
 	}
+	s.showLibraryAction.Trigger()
+	events()
+	if !s.list.HasFocus() || s.current.read {
+		t.Fatal("hiding the focused library should focus the timeline without opening the preview")
+	}
+	s.search.SetFocus()
+	s.showLibraryAction.Trigger()
+	s.showLibraryAction.Trigger()
+	events()
+	if !s.search.HasFocus() {
+		t.Fatal("toggling the library interrupted an active search")
+	}
+	s.showLibraryAction.Trigger()
 
 	feed := tree.CurrentItem().Child(0)
 	label := func() string { return feed.Data(0, int(qt.AccessibleTextRole)).ToString() }

@@ -68,6 +68,27 @@ func checkSearchOptions(t *testing.T) {
 	if len(s.recentSearches) != 0 || s.recentActions[0].Text() != "" {
 		t.Fatal("clearing recent searches left old terms in the menu")
 	}
+	s.Resize(600, 480)
+	s.Move(10, 10)
+	s.search.SetFocus()
+	s.search.SetText(strings.Repeat("long query ", 12))
+	s.search.EditingFinished()
+	events()
+	corner := s.search.MapToGlobalWithQPoint(s.search.Rect().BottomRight())
+	s.searchIcon.Trigger()
+	events()
+	if popup := s.searchOptions.FrameGeometry(); !s.search.HasFrame() || !s.searchOptions.IsVisible() ||
+		popup.Right() != corner.X() || popup.Top() != corner.Y()+1 {
+		t.Fatal("wide recent searches must open below the expanded field and stay inside its right edge")
+	}
+	escape := qt.NewQKeyEvent(qt.QEvent__KeyPress, int(qt.Key_Escape), qt.AltModifier)
+	defer escape.Delete()
+	qt.QCoreApplication_SendEvent(s.searchOptions.QObject, escape.QEvent)
+	events()
+	if s.searchOptions.IsVisible() || s.search.Text() == "" {
+		t.Fatal("Escape with a retained Alt modifier should dismiss only the search popup")
+	}
+	s.search.Clear()
 	s.connected(&session{initial: store.Library{ID: 1}})
 	s.search.SetText("temporary query")
 	s.search.EditingFinished()
@@ -192,6 +213,13 @@ func checkReadingContinuity(t *testing.T) {
 	if !s.empty.IsVisible() || !strings.Contains(s.empty.Text(), "caught up") || s.current == nil {
 		t.Fatal("missing caught-up message or lost article")
 	}
+	current := s.current
+	s.focusAction.SetChecked(true)
+	s.focusAction.SetChecked(false)
+	events()
+	if !s.view.HasFocus() || s.current != current {
+		t.Fatal("exiting reading mode with an empty timeline must keep article shortcuts active")
+	}
 	next := slices.Clone(items)
 	next[0].name = "Replacement title"
 	s.resetLibrary(nil, next, store.View{Article: next[0].id})
@@ -206,7 +234,11 @@ func checkReadingContinuity(t *testing.T) {
 	defer v.Delete()
 	v.Show()
 	events()
-	y := func() int { return v.view.CursorRect(v.view.Document().Find("Anchor text")).Top() }
+	y := func() int {
+		cursor := v.view.Document().Find("Anchor text")
+		defer releaseCursor(cursor)
+		return v.view.CursorRect(cursor).Top()
+	}
 	v.view.VerticalScrollBar().SetValue(y() - 8)
 	before := y()
 	v.pictures.page.loaded[0] = qtImage(image.NewRGBA(image.Rect(0, 0, 320, 350)))

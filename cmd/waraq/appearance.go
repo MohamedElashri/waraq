@@ -50,7 +50,7 @@ func (s *shell) showAppearance() {
 	preview := newReader(d.QWidget, func(*qt.QUrl) bool { return false })
 	preview.SetAccessibleName("Article preview")
 	preview.SetTabChangesFocus(true)
-	preview.SetMinimumWidth(16 * unit)
+	preview.SetMinimumWidth(12 * unit)
 	row.AddWidget2(preview.QWidget, 1)
 	buttons := qt.NewQDialogButtonBox4(qt.QDialogButtonBox__Ok | qt.QDialogButtonBox__Cancel | qt.QDialogButtonBox__RestoreDefaults)
 	buttons.OnAccepted(d.Accept)
@@ -95,7 +95,7 @@ func (s *shell) showAppearance() {
 	size.OnValueChanged(func(int) { refresh() })
 	buttons.Button(qt.QDialogButtonBox__RestoreDefaults).OnClicked(func() { fill(defaultAppearance()) })
 	d.OnAccepted(func() { s.applyAppearance(draft) })
-	d.Resize(min(s.Width(), 60*unit), min(s.Height(), 31*unit))
+	fitWindow(d.QWidget, min(s.Width(), 60*unit), min(s.Height(), 31*unit))
 	theme.SetFocus()
 	d.Open()
 }

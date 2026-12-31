@@ -580,7 +580,11 @@ func (s *shell) load(items []article) {
 	prior := s.items
 	reuse := s.current != nil && s.list.Count() == len(items) && slices.EqualFunc(prior, items, func(a, b article) bool { return a.id == b.id })
 	s.list.BlockSignals(true)
+	var focusID string
 	if !reuse && s.list.Count() > 0 {
+		if row := s.list.CurrentRow(); len(s.bulk.selected) > 1 && row >= 0 {
+			focusID = prior[row].id
+		}
 		s.list.Clear()
 	}
 	var anchor *qt.QListWidgetItem
@@ -597,6 +601,9 @@ func (s *shell) load(items []article) {
 		} else {
 			row = qt.NewQListWidgetItem7(a.name, s.list)
 			row.SetSizeHint(size)
+			if focusID != "" && a.id == focusID {
+				s.list.SetCurrentRow2(i, qt.QItemSelectionModel__NoUpdate)
+			}
 		}
 		if anchorID != "" && a.id == anchorID {
 			anchor = row

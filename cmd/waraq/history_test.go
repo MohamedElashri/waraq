@@ -13,6 +13,7 @@ import (
 
 func checkReadingHistory(t *testing.T) {
 	t.Helper()
+	checkVisitScope(t)
 	db, err := store.Open(filepath.Join(t.TempDir(), "library.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -163,4 +164,37 @@ func checkReadingHistory(t *testing.T) {
 		t.Fatal("disconnect retained navigation state")
 	}
 	restored.Close()
+}
+
+func checkVisitScope(t *testing.T) {
+	s := newShell(demoLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	qt.QCoreApplication_ProcessEvents()
+	s.selectRow(1)
+	s.search.SetText("waterline")
+	if !s.back.IsEnabled() || len(s.history.visits) != 1 {
+		t.Fatal("a search preview of the same article should allow Back without adding a visit")
+	}
+	s.back.Trigger()
+	if s.search.Text() != "" || s.current.id != "lake" || s.back.IsEnabled() {
+		t.Fatal("Back did not restore the original timeline")
+	}
+	s.selectScope("feed:Field Notes")
+	s.update(false)
+	s.selectRow(1)
+	s.selectRow(1)
+	if len(s.history.visits) != 2 {
+		t.Fatal("an explicit open in another feed should add exactly one visit")
+	}
+	folder := s.tree.CurrentItem().Parent()
+	s.back.Trigger()
+	folder.SetExpanded(false)
+	s.tree.SetFocus()
+	s.forward.Trigger()
+	qt.QCoreApplication_ProcessEvents()
+	if !folder.IsExpanded() || s.tree.CurrentItem().Text(0) != "Field Notes" || !s.view.HasFocus() {
+		t.Fatal("Forward should reveal the feed and activate article shortcuts")
+	}
+	s.Close()
 }

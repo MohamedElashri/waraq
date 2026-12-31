@@ -9,6 +9,23 @@ func shortcut(action *qt.QAction, keys string) {
 	action.SetShortcutVisibleInContextMenu(true)
 }
 
+// On Wayland a popup can retain the opening shortcut's modifier until
+// the grab ends. Qt's normal Cancel binding only matches plain Escape.
+func allowModifiedEscape(menu *qt.QMenu, modifier qt.KeyboardModifier) {
+	filter := qt.NewQObject2(menu.QObject)
+	filter.OnEventFilter(func(_ func(*qt.QObject, *qt.QEvent) bool, _ *qt.QObject, event *qt.QEvent) bool {
+		if event.Type() == qt.QEvent__KeyPress {
+			key := qt.UnsafeNewQKeyEvent(event.UnsafePointer())
+			if key.Key() == int(qt.Key_Escape) && key.Modifiers() == modifier {
+				menu.Close()
+				return true
+			}
+		}
+		return false
+	})
+	menu.InstallEventFilter(filter)
+}
+
 func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) {
 	bind := func(keys string, action func()) *qt.QAction {
 		cmd := qt.NewQAction4(s.QObject)
@@ -25,11 +42,21 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 		s.menu.AddAction(cmd)
 		return cmd
 	}
-	bind("F10", func() {
-		pos := qt.NewQPoint2(menu.Width()-s.menu.SizeHint().Width(), menu.Height())
+	// Anchor the popup to the toolbar's trailing edge for both mouse and keyboard.
+	showMenu := func() {
+		x := 0
+		if !menu.IsRightToLeft() {
+			x = menu.Width() - s.menu.SizeHint().Width()
+		}
+		pos := qt.NewQPoint2(x, menu.Height())
 		defer pos.Delete()
+		menu.SetDown(true)
+		s.menu.SetNoReplayFor(menu.QWidget)
 		s.menu.Popup(menu.MapToGlobalWithQPoint(pos))
-	})
+	}
+	menu.OnPressed(showMenu)
+	s.menu.OnAboutToHide(func() { menu.SetDown(false) })
+	bind("F10", showMenu)
 	entry("Find Articles", "Ctrl+F", func() {
 		s.focusAction.SetChecked(false)
 		s.search.SetFocus()
@@ -56,6 +83,8 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 	s.setupShare(open)
 	s.articleCommands()
 	s.selectionCommands()
+	allowModifiedEscape(s.articleMenu, qt.ShiftModifier)
+	allowModifiedEscape(s.bulk.menu, qt.ShiftModifier)
 	s.menu.AddSeparator()
 	s.showLibraryAction = entry("Show Library", "F9", nil)
 	s.showLibraryAction.SetIcon(s.symbol("sidebar-show"))
@@ -63,10 +92,22 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 	s.showLibraryAction.SetToolTip("Show or hide the library (F9)")
 	s.showLibraryAction.SetCheckable(true)
 	s.showLibraryAction.SetChecked(true)
+	focusTimeline := func() {
+		if s.list.IsVisible() {
+			s.list.SetFocus()
+		} else if s.current != nil {
+			s.view.SetFocus()
+		} else {
+			s.search.SetFocus()
+		}
+	}
 	s.showLibraryAction.OnToggled(func(show bool) {
 		s.focusAction.SetChecked(false)
-		s.libraryPane.SetVisible(show)
-		s.fitToolbar()
+		leavingTree := !show && s.tree.HasFocus()
+		s.showPanes(show, true)
+		if leavingTree {
+			focusTimeline()
+		}
 	})
 	s.hideReadFeeds = qt.NewQAction5("Hide Read Feeds", s.QObject)
 	s.hideReadFeeds.SetCheckable(true)
@@ -83,21 +124,12 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 	s.focusAction.SetToolTip(mode.ToolTip())
 	mode.SetDefaultAction(s.focusAction)
 	s.focusAction.OnToggled(func(on bool) {
-		bar := s.view.VerticalScrollBar()
-		pos, limit := bar.Value(), bar.Maximum()
-		s.libraryPane.SetVisible(!on && s.showLibraryAction.IsChecked())
-		s.listPane.SetVisible(!on)
-		s.fitToolbar()
-		if limit > 0 {
-			bar.SetValue(pos * bar.Maximum() / limit)
-		}
+		s.showPanes(!on && s.showLibraryAction.IsChecked(), !on)
 		if on {
 			s.clearGroup()
 			s.view.SetFocus()
-		} else if s.list.IsVisible() {
-			s.list.SetFocus()
 		} else {
-			s.search.SetFocus()
+			focusTimeline()
 		}
 	})
 	entry("Reader Appearance...", "Ctrl+,", s.showAppearance).SetIcon(qt.QIcon_FromTheme("preferences-desktop-font"))
@@ -121,8 +153,7 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 	shortcut(s.syncButton.DefaultAction(), "F5")
 	s.accountMenu()
 	s.menu.AddSeparator()
-	help := s.shortcutHelp()
-	entry("Keyboard Shortcuts", "F1", help.Open).SetIcon(qt.QIcon_FromTheme("input-keyboard"))
+	entry("Keyboard Shortcuts", "F1", s.shortcutHelp).SetIcon(qt.QIcon_FromTheme("input-keyboard"))
 	s.setupUpdates(open)
 	entry("Quit", "Ctrl+Q", func() { s.Close() }).SetIcon(qt.QIcon_FromTheme("application-exit"))
 	bind("Escape", func() {
@@ -173,13 +204,17 @@ func (s *shell) articleCommands() {
 	s.articleMenu.AddAction(s.pictures.trust)
 	// Keep the text browser's native selection and hyperlink commands.
 	readerActions := s.articleMenu.Actions()
-	s.view.OnContextMenuEvent(func(_ func(*qt.QContextMenuEvent), e *qt.QContextMenuEvent) {
+	readerMenu := func(pos *qt.QPoint) {
 		s.clearGroup()
-		menu := s.view.CreateStandardContextMenuWithPosition(e.Pos())
+		menu := s.view.CreateStandardContextMenuWithPosition(pos)
 		menu.SetAttribute(qt.WA_DeleteOnClose)
+		allowModifiedEscape(menu, qt.ShiftModifier)
 		menu.AddSeparator()
 		menu.AddActions(readerActions)
-		menu.Popup(e.GlobalPos())
+		menu.Popup(s.view.Viewport().MapToGlobalWithQPoint(pos))
+	}
+	s.view.OnContextMenuEvent(func(_ func(*qt.QContextMenuEvent), e *qt.QContextMenuEvent) {
+		readerMenu(e.Pos())
 	})
 	s.articleMenu.AddSeparator()
 	add(s.previous, "K")
@@ -207,6 +242,14 @@ func (s *shell) articleCommands() {
 		s.articleMenu.Popup(pos)
 	}
 	keyboard := func() {
+		if s.view.HasFocus() {
+			pos := s.view.CursorRect2().BottomLeft()
+			if rect := s.view.Viewport().Rect(); !rect.ContainsWithQPoint(pos) {
+				pos = rect.Center()
+			}
+			readerMenu(pos)
+			return
+		}
 		item := s.list.CurrentItem()
 		if len(s.bulk.selected) > 1 && (item == nil || !item.IsSelected()) {
 			if rows := s.list.SelectedItems(); len(rows) > 0 {
@@ -249,4 +292,5 @@ func (s *shell) articleCommands() {
 	context.SetShortcutContext(qt.WidgetShortcut)
 	context.OnTriggered(keyboard)
 	s.list.AddAction(context)
+	s.view.AddAction(context)
 }

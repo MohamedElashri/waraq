@@ -63,9 +63,13 @@ func checkArticles(t *testing.T) {
 	showArticle(view, &story)
 	doc := view.Document()
 	source := doc.Find(story.feed)
+	defer releaseCursor(source)
 	title := doc.Find(story.name)
+	defer releaseCursor(title)
 	date := doc.Find(story.published.Local().Format("2 Jan 2006, 15:04"))
+	defer releaseCursor(date)
 	body := doc.Find("Body")
+	defer releaseCursor(body)
 	if source.IsNull() || title.IsNull() || date.IsNull() || body.IsNull() ||
 		source.Position() >= title.Position() || title.Position() >= date.Position() || date.Position() >= body.Position() ||
 		strings.Count(view.ToPlainText(), story.name) != 1 {

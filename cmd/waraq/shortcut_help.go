@@ -2,12 +2,17 @@ package main
 
 import qt "github.com/mappu/miqt/qt6"
 
-func (s *shell) shortcutHelp() *qt.QDialog {
+func (s *shell) shortcutHelp() {
 	d := qt.NewQDialog(s.QWidget)
+	d.SetAttribute(qt.WA_DeleteOnClose)
 	d.SetWindowTitle("Keyboard Shortcuts")
-	layout := qt.NewQGridLayout(d.QWidget)
 	unit := d.FontMetrics().LineSpacing()
-	layout.SetContentsMargins(unit, unit, unit, unit)
+	outer := qt.NewQVBoxLayout(d.QWidget)
+	outer.SetContentsMargins(unit, unit, unit, unit)
+	outer.SetSpacing(unit)
+	content := qt.NewQWidget2()
+	layout := qt.NewQGridLayout(content)
+	layout.SetContentsMargins(0, 0, 0, 0)
 	layout.SetHorizontalSpacing(2 * unit)
 	layout.SetVerticalSpacing(unit)
 
@@ -69,8 +74,26 @@ func (s *shell) shortcutHelp() *qt.QDialog {
 		{"Ctrl+0", "Reset to 13 pt"},
 	})
 
+	scroll := qt.NewQScrollArea2()
+	scroll.SetFrameShape(qt.QFrame__NoFrame)
+	scroll.SetWidgetResizable(true)
+	scroll.SetWidget(content)
+	scroll.SetFocusPolicy(qt.StrongFocus)
+	scroll.SetAccessibleName("Keyboard shortcuts")
+	outer.AddWidget2(scroll.QWidget, 1)
 	buttons := qt.NewQDialogButtonBox4(qt.QDialogButtonBox__Close)
 	buttons.OnRejected(d.Reject)
-	layout.AddWidget3(buttons.QWidget, 2, 0, 1, 2)
-	return d
+	outer.AddWidget(buttons.QWidget)
+
+	// Fit the full grid when possible, keeping Close outside the scroll area.
+	screen := s.Screen().AvailableGeometry()
+	grid := content.SizeHint()
+	width := grid.Width() + 2*unit
+	height := grid.Height() + buttons.SizeHint().Height() + 3*unit
+	if height > screen.Height()*9/10 {
+		width += scroll.VerticalScrollBar().SizeHint().Width()
+	}
+	d.Resize(min(width, screen.Width()*19/20), min(height, screen.Height()*9/10))
+	scroll.SetFocus()
+	d.Open()
 }

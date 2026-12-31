@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -35,7 +36,9 @@ func checkArticleFind(t *testing.T) {
 	}
 	match := func(text, label string) {
 		t.Helper()
-		if got := s.view.TextCursor().SelectedText(); got != text || f.count.Text() != label {
+		cursor := s.view.TextCursor()
+		defer releaseCursor(cursor)
+		if got := cursor.SelectedText(); got != text || f.count.Text() != label {
 			t.Fatalf("find selected %q (%q), want %q (%q)", got, f.count.Text(), text, label)
 		}
 	}
@@ -62,6 +65,16 @@ func checkArticleFind(t *testing.T) {
 	if !f.entry.HasFocus() || bar.Value() != 80 {
 		t.Fatal("find redraw lost focus or position")
 	}
+	// Exercise cursor cleanup while the document is repeatedly replaced.
+	for range 4 {
+		for range 64 {
+			s.findNext(false)
+		}
+		runtime.GC()
+		s.redrawImages()
+		events()
+		match("MIX.+", "2 of 2")
+	}
 	f.entry.SetText("absent")
 	match("", "No matches")
 	if f.next.IsEnabled() || f.previous.IsEnabled() {
@@ -70,7 +83,9 @@ func checkArticleFind(t *testing.T) {
 	f.entry.SetText("end")
 	match("End", "1 of 1")
 	press(qt.Key_Escape, qt.NoModifier)
-	if !s.view.HasFocus() || f.bar.IsVisible() || f.entry.Text() != "" || s.view.TextCursor().HasSelection() || s.search.Text() != "title" || s.current.read {
+	cursor := s.view.TextCursor()
+	defer releaseCursor(cursor)
+	if !s.view.HasFocus() || f.bar.IsVisible() || f.entry.Text() != "" || cursor.HasSelection() || s.search.Text() != "title" || s.current.read {
 		t.Fatal("closing find failed to restore the reader or changed library state")
 	}
 	press(qt.Key_F3, qt.NoModifier)

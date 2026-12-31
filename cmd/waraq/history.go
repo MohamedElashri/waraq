@@ -23,7 +23,12 @@ func (s *shell) currentVisit() *visit {
 	if h.cursor == 0 || s.current == nil || h.visits[h.cursor-1].id != s.current.id {
 		return nil
 	}
-	return &h.visits[h.cursor-1]
+	// A filter can preview the same article in a different timeline.
+	v := &h.visits[h.cursor-1]
+	if v.scope != s.filters[s.active].key || v.query != s.search.Text() || v.unreadOnly != s.unreadOnly.IsChecked() {
+		return nil
+	}
+	return v
 }
 
 func (s *shell) recordVisit() {
@@ -101,6 +106,8 @@ func (s *shell) revisit(direction int) {
 	s.selectScope(v.scope)
 	if s.filters[s.active].key != v.scope {
 		s.selectScope("all")
+		// A hidden or removed feed must not trap Back on this visit.
+		s.history.visits[index].scope = "all"
 	}
 	s.unreadOnly.SetChecked(v.unreadOnly)
 	s.search.BlockSignals(true)
@@ -116,7 +123,7 @@ func (s *shell) revisit(direction int) {
 	if !s.list.Item(row).IsHidden() {
 		s.list.ScrollToItem(s.list.Item(row))
 	}
-	if !s.list.IsVisible() || s.search.HasFocus() {
+	if !s.list.IsVisible() || s.search.HasFocus() || s.tree.HasFocus() {
 		s.view.SetFocus()
 	}
 }
@@ -148,15 +155,20 @@ func (s *shell) articleRange() int {
 	return max(0, s.view.Document().Size().ToSize().Height()-s.view.Viewport().Height())
 }
 
-func (s *shell) rememberPosition() {
-	if s.current == nil {
-		return
-	}
+func (s *shell) scrollPosition() store.Position {
 	bar := s.view.VerticalScrollBar()
 	pos := store.Position{Scroll: bar.Value(), Max: bar.Maximum()}
 	if pos.Scroll > 0 {
 		pos.Max = s.articleRange()
 	}
+	return pos
+}
+
+func (s *shell) rememberPosition() {
+	if s.current == nil {
+		return
+	}
+	pos := s.scrollPosition()
 	old := s.position()
 	if pos.Max <= 0 || pos == old || pos.Scroll == 0 && old.Scroll == 0 {
 		return
@@ -174,13 +186,15 @@ func (s *shell) rememberPosition() {
 }
 
 func (s *shell) restorePosition() {
-	bar := s.view.VerticalScrollBar()
-	pos := s.position()
+	s.scrollToPosition(s.position())
+}
+
+func (s *shell) scrollToPosition(pos store.Position) {
 	offset := 0
 	if pos.Max > 0 && pos.Scroll > 0 {
 		// Match the exact pixel when layout is unchanged, and the same fraction
 		// of the document after a change of font, column width or window size.
 		offset = int(float64(pos.Scroll)*float64(s.articleRange())/float64(pos.Max) + 0.5)
 	}
-	bar.SetValue(offset)
+	s.view.VerticalScrollBar().SetValue(offset)
 }

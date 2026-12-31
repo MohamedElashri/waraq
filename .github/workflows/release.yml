@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config qt6-base-dev \
-            qt6-qpa-plugins desktop-file-utils dpkg-dev fonts-dejavu-core shellcheck
+            qt6-qpa-plugins desktop-file-utils dpkg-dev fonts-dejavu-core shellcheck librsvg2-bin
           cd "$RUNNER_TEMP"
           curl --fail --location --retry 3 -o lint.tar.gz \
             https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz
@@ -43,6 +43,8 @@ jobs:
           go mod download
           go mod verify
           go mod tidy -diff
+          # Keep the embedded and installed PNG fallback in sync with the SVG.
+          go generate ./cmd/waraq
           shellcheck packaging/build.sh packaging/test-install.sh internal/update/install.sh
           make check
 

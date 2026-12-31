@@ -21,7 +21,8 @@ install: build
 	install -Dm644 cmd/waraq/assets/waraq.svg "$$data/icons/hicolor/scalable/apps/waraq.svg"; \
 	install -Dm644 cmd/waraq/assets/waraq.png "$$data/icons/hicolor/256x256/apps/waraq.png"; \
 	exec_path=$$(printf '%s' "$$bin" | sed 's/["`$$\\]/\\&/g; s/\\/\\\\/g; s/%/%%/g'); \
-	desktop-file-install --dir="$$data/applications" --set-key=Exec --set-value="\"$$exec_path\"" waraq.desktop
+	desktop-file-install --dir="$$data/applications" --set-key=Exec --set-value="\"$$exec_path\"" waraq.desktop; \
+	touch "$$data/icons/hicolor"
 
 package: export VERSION ?= 0.0.0
 package:

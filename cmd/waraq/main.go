@@ -12,17 +12,22 @@ import (
 	"waraq/internal/reader"
 )
 
-//go:embed assets/waraq.png
+//go:embed assets/waraq.svg
 var appIcon []byte
+
+// Qt installations without the SVG plugin need the same artwork as a PNG.
+//
+//go:generate rsvg-convert -w 256 -h 256 -o assets/waraq.png assets/waraq.svg
+//go:embed assets/waraq.png
+var appIconPNG []byte
 
 func configureDesktop() {
 	qt.QCoreApplication_SetApplicationName("waraq")
 	qt.QGuiApplication_SetApplicationDisplayName("Waraq")
 	qt.QGuiApplication_SetDesktopFileName("waraq")
-	// PNG also works on minimal Qt installations without the SVG plugin.
 	pixmap := qt.NewQPixmap()
 	defer pixmap.Delete()
-	if pixmap.LoadFromDataWithData(appIcon) {
+	if pixmap.LoadFromDataWithData(appIcon) || pixmap.LoadFromDataWithData(appIconPNG) {
 		icon := qt.NewQIcon2(pixmap)
 		defer icon.Delete()
 		qt.QGuiApplication_SetWindowIcon(icon)

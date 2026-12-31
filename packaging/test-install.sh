@@ -33,6 +33,13 @@ test -s "$archive"
 cli=$HOME/.local/bin/waraq
 app=$HOME/.local/lib/waraq
 desktop=$XDG_DATA_HOME/applications/waraq.desktop
+theme=$XDG_DATA_HOME/icons/hicolor
+
+check_icons() {
+    grep -Fxq 'Icon=waraq' "$desktop"
+    cmp cmd/waraq/assets/waraq.svg "$theme/scalable/apps/waraq.svg"
+    cmp cmd/waraq/assets/waraq.png "$theme/256x256/apps/waraq.png"
+}
 
 # Refuse to replace an unrelated binary.
 mkdir -p "$HOME/.local/bin"
@@ -52,18 +59,27 @@ test "$("$cli" --version)" = "Waraq $version"
 test "$(cat "$app/.version")" = "$version"
 desktop-file-validate "$desktop"
 grep -Fxq "Exec=\"$cli\"" "$desktop"
-test -s "$XDG_DATA_HOME/icons/hicolor/scalable/apps/waraq.svg"
-test -s "$XDG_DATA_HOME/icons/hicolor/256x256/apps/waraq.png"
+check_icons
 
 # Reinstalling from the public command is safe.
 sh "$dist/install.sh"
 test "$("$cli" --version)" = "Waraq $version"
+check_icons
 previous=$version
 version=$((${version%%.*} + 1)).0.0
 base=waraq-$version-linux-amd64
 cp -R "$app" "$work/$base"
 printf '#!/bin/sh\necho "Waraq %s"\n' "$version" > "$work/$base/bin/waraq"
 archive=$work/$base.tar.gz
+svg=$work/$base/share/icons/hicolor/scalable/apps/waraq.svg
+mv "$svg" "$work/icon.svg"
+tar -czf "$archive" -C "$work" "$base"
+digest=$(sha256sum < "$archive")
+reject sh internal/update/install.sh --update "$version" "${digest%% *}" "$previous"
+grep -q 'Missing application icon' "$work/error"
+test "$("$cli" --version)" = "Waraq $previous"
+check_icons
+mv "$work/icon.svg" "$svg"
 tar -czf "$archive" -C "$work" "$base"
 digest=$(sha256sum < "$archive")
 digest=${digest%% *}
@@ -83,10 +99,17 @@ reject sh internal/update/install.sh --update "$version" "$digest" "$previous"
 test "$("$cli" --version)" = "Waraq $previous"
 test "$(cat "$app/.version")" = "$previous"
 mv "$work/stubs/mv" "$work/disabled"
+# Existing launcher links must see the replacement artwork after the swap.
+echo old > "$theme/scalable/apps/waraq.svg"
+echo old > "$theme/256x256/apps/waraq.png"
+touch -d '2000-01-01' "$theme"
+touch -d '2001-01-01' "$work/cache"
 sh -c "$(cat internal/update/install.sh)" waraq-update --update "$version" "$digest" "$previous"
 test "$("$cli" --version)" = "Waraq $version"
 test "$(cat "$app/.version")" = "$version"
 desktop-file-validate "$desktop"
+check_icons
+test "$theme" -nt "$work/cache"
 reject sh internal/update/install.sh --update "$version" "$digest" "$version"
 grep -q 'Expected a newer release' "$work/error"
 reject sh "$dist/install.sh"

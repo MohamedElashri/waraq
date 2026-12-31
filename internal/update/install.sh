@@ -84,6 +84,9 @@ main() {
     [ "${actual%% *}" = "$expected" ] || fail 'Checksum mismatch.'
     tar -xzf "$stage/archive" -C "$stage" "$base"
     next=$stage/$base
+    for icon in scalable/apps/waraq.svg 256x256/apps/waraq.png; do
+        [ -s "$next/share/icons/hicolor/$icon" ] || fail "Missing application icon: $icon"
+    done
     [ "$("$next/bin/waraq" --version)" = "Waraq $version" ] ||
         fail 'Cannot run this release. Check your Qt 6 runtime libraries.'
     printf '%s\n' "$version" > "$next/.version"
@@ -95,6 +98,8 @@ main() {
     links install
     if [ -d "$app" ]; then mv -T "$app" "$stage/previous"; fi
     mv -T "$next" "$app"
+    # The launcher links stay in place across updates. Invalidate cached icons.
+    touch "$data/icons/hicolor" || printf 'Could not refresh the icon theme.\n' >&2
     printf 'Installed Waraq %s at %s\n' "$version" "$cli"
 }
 

@@ -60,6 +60,16 @@ func (s *shell) accountMenu() {
 		}
 	})
 	account.AddAction(s.autoConnect)
+	s.readOnOpen = qt.NewQAction5("Mark Read on Open", account.QObject)
+	s.readOnOpen.SetCheckable(true)
+	s.readOnOpen.SetChecked(true)
+	s.readOnOpen.SetEnabled(false)
+	account.AddAction(s.readOnOpen)
+	s.notify = qt.NewQAction5("Notify About New Articles", account.QObject)
+	s.notify.SetCheckable(true)
+	s.notify.SetEnabled(false)
+	s.notify.SetToolTip("Show a desktop notification with the unread arrival count")
+	account.AddAction(s.notify)
 	for _, b := range []*qt.QToolButton{s.syncButton, s.refresh, s.account} {
 		a := b.DefaultAction()
 		s.AddAction(a)

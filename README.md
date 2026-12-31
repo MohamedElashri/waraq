@@ -58,6 +58,9 @@ and **API password**. Save your sign-in in the desktop keyring to use
 **Account > Reconnect on Startup**. Otherwise Waraq starts offline. The local
 article cache is unencrypted.
 
+Under **Account**, turn off **Mark Read on Open** for manual marking or
+enable desktop notifications for new unread articles.
+
 Read and star changes are saved locally right away. Waraq waits one minute
 before uploading each change, even with **Sync Now**. Reverse it during that
 minute or open **Pending Changes** to cancel unsent edits, including automatic reads.

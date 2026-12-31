@@ -98,6 +98,7 @@ type View struct {
 	Scroll, ListScroll     int
 	ReaderView             bool
 	AutoConnect            bool
+	ManualRead, Notify     bool
 	Geometry, Splitter     []byte
 	Changes                map[string]Positions `json:"-"`
 }

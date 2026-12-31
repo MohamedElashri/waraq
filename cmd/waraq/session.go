@@ -96,6 +96,7 @@ func (s *shell) connected(next *session) {
 			}
 			s.autoConnect.SetEnabled(lib.ID != 0)
 			s.autoConnect.SetChecked(lib.View.AutoConnect)
+			s.readingPreferences(lib.View, lib.ID != 0)
 			s.history = readingHistory{}
 			s.clearSearches()
 			s.bulk.stack = nil
@@ -227,6 +228,7 @@ func (s *shell) accountAction() {
 	s.pendingStatus()
 	s.autoConnect.SetChecked(false)
 	s.autoConnect.SetEnabled(false)
+	s.readingPreferences(store.View{}, false)
 	s.history = readingHistory{}
 	s.clearSearches()
 	s.bulk.stack = nil

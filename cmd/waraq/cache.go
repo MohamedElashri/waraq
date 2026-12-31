@@ -62,6 +62,8 @@ func (s *shell) currentView() store.View {
 	if s.session != nil {
 		v.FullHistoryHead = s.session.fullHead
 		v.AutoConnect = s.autoConnect.IsChecked()
+		v.ManualRead = !s.readOnOpen.IsChecked()
+		v.Notify = s.notify.IsChecked()
 		v.UnreadOnly = s.unreadOnly.IsChecked()
 		for _, f := range s.filters {
 			if f.node.ChildCount() > 0 && !f.node.IsExpanded() {

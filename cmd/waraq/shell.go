@@ -35,6 +35,7 @@ type shell struct {
 	accountSummary                 *qt.QAction
 	pendingButton                  *qt.QToolButton
 	autoConnect                    *qt.QAction
+	readOnOpen, notify             *qt.QAction
 	retryConnect                   *qt.QTimer
 	stopConnect                    context.CancelFunc
 	attention                      bool
@@ -558,7 +559,7 @@ func (s *shell) articleList() {
 	list.SetUniformItemSizes(true)
 	s.styleRows()
 	layout.AddWidget(list.QWidget)
-	s.preview = s.actionTool("Open Article", "Open this article and mark it read (Enter)", qt.QIcon_FromTheme("document-open"), s.openPreview)
+	s.preview = s.actionTool("Open Article", "Open the displayed article (Enter)", qt.QIcon_FromTheme("document-open"), s.openPreview)
 	s.preview.SetToolButtonStyle(qt.ToolButtonTextOnly)
 	s.preview.DefaultAction().SetIconText("Open Preview (Enter)")
 	layout.AddWidget(s.preview.QWidget)
@@ -929,7 +930,7 @@ func (s *shell) selectRow(row int) {
 		s.toggleReader()
 	}
 	s.recordVisit()
-	if s.current.read {
+	if s.current.read || !s.readOnOpen.IsChecked() {
 		s.update(true)
 	} else {
 		s.change(freshrss.Read, true)

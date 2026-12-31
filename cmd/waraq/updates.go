@@ -23,6 +23,11 @@ type updateControls struct {
 func (s *shell) setupUpdates(open func(*qt.QUrl) bool) {
 	u := &s.updates
 	u.open = open
+	about := qt.NewQAction5("About Waraq", s.QObject)
+	about.SetMenuRole(qt.QAction__AboutRole)
+	about.SetIcon(s.WindowIcon())
+	about.OnTriggered(func() { s.showAbout(open) })
+	s.menu.AddAction(about)
 	u.check = qt.NewQAction5("Check for Updates...", s.QObject)
 	u.check.SetIcon(qt.QIcon_FromTheme("system-software-update"))
 	u.check.SetToolTip("Check GitHub for a new Waraq release")
@@ -30,12 +35,17 @@ func (s *shell) setupUpdates(open func(*qt.QUrl) bool) {
 	s.menu.AddAction(u.check)
 }
 
+const checkingUpdates = "Checking for Waraq updates..."
+
 func (s *shell) stopUpdateCheck() {
 	u := &s.updates
 	if u.cancel != nil {
 		u.cancel()
 		u.cancel = nil
 		u.check.SetEnabled(true)
+		if s.StatusBar().CurrentMessage() == checkingUpdates {
+			s.StatusBar().ClearMessage()
+		}
 	}
 }
 
@@ -50,7 +60,7 @@ func (s *shell) checkUpdates(manual bool) {
 		return
 	}
 	if manual {
-		s.StatusBar().ShowMessage2("Checking for Waraq updates...", 5000)
+		s.StatusBar().ShowMessage(checkingUpdates)
 	}
 	u.check.SetEnabled(false)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -65,31 +75,39 @@ func (s *shell) checkUpdates(manual bool) {
 		s.stopUpdateCheck()
 		if err != nil {
 			if manual {
-				s.StatusBar().ShowMessage2("Could not check GitHub for updates. Try again later.", 7000)
+				s.updateResult(qt.QMessageBox__Warning, "Could not check GitHub for updates.", "Check your connection and try again later.")
 			}
 			return
 		}
 		if r.Version == "" {
 			return
 		}
-		if manual {
-			s.StatusBar().ClearMessage()
-		}
 		s.showUpdate(r, manual)
 	})
+}
+
+// A manual check needs a result that stays visible even if the footer
+// changes while the reader is syncing.
+func (s *shell) updateResult(icon qt.QMessageBox__Icon, title, detail string) {
+	s.StatusBar().ShowMessage2(title, 6000)
+	box := qt.NewQMessageBox6(icon, "Waraq Update", title, qt.QMessageBox__Close, s.QWidget)
+	box.SetAttribute(qt.WA_DeleteOnClose)
+	box.SetTextFormat(qt.PlainText)
+	box.SetInformativeText(detail)
+	box.Open()
 }
 
 func (s *shell) showUpdate(r update.Release, manual bool) {
 	u := &s.updates
 	if r.Version == u.installed {
 		if manual {
-			s.StatusBar().ShowMessage2("Restart Waraq to use version "+r.Version+".", 6000)
+			s.updateResult(qt.QMessageBox__Information, "Waraq "+r.Version+" is installed.", "Restart Waraq to use the new version.")
 		}
 		return
 	}
 	if version != "dev" && !r.NewerThan(version) {
 		if manual {
-			s.StatusBar().ShowMessage2("Waraq "+version+" is up to date.", 6000)
+			s.updateResult(qt.QMessageBox__Information, "Waraq "+version+" is up to date.", "Automatic checks run daily while connected to FreshRSS.")
 		}
 		return
 	}
@@ -104,7 +122,7 @@ func (s *shell) showUpdate(r update.Release, manual bool) {
 		link := qt.NewQUrl3(update.Releases + "/tag/v" + r.Version)
 		defer link.Delete()
 		if !u.open(link) {
-			s.StatusBar().ShowMessage2("Could not open the release in your browser.", 6000)
+			s.updateResult(qt.QMessageBox__Warning, "Could not open the release in your browser.", link.ToString())
 		}
 	})
 }
@@ -124,10 +142,10 @@ func (s *shell) installUpdate(r update.Release) {
 		u.check.SetEnabled(true)
 		u.check.SetText("Check for Updates...")
 		if err != nil {
-			s.StatusBar().ShowMessage2("Update failed. Try again or download Waraq from GitHub.", 10000)
+			s.updateResult(qt.QMessageBox__Warning, "Could not install Waraq "+r.Version+".", "Try again or download Waraq from GitHub.")
 			return
 		}
 		u.installed = r.Version
-		s.StatusBar().ShowMessage2("Waraq "+r.Version+" installed. Restart Waraq to use it.", 15000)
+		s.showUpdate(r, true)
 	})
 }

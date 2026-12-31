@@ -58,7 +58,7 @@ type shell struct {
 	resetSize, copyLink            *qt.QAction
 	menu, articleMenu              *qt.QMenu
 	showLibraryAction, focusAction *qt.QAction
-	syncTimer                      *qt.QTimer
+	syncTimer, uploadTimer         *qt.QTimer
 	updates                        updateControls
 	items                          []article
 	filters                        []filter
@@ -306,8 +306,12 @@ func (s *shell) connectionControls() {
 	s.bulk.undoTimer.OnTimeout(s.updateUndo)
 	bar.OnMessageChanged(func(string) { s.updateFooter() })
 	bar.Hide()
-	s.syncButton = s.actionTool("Sync now", "Sync now (F5). Syncs automatically every 15 minutes while signed in.", s.symbol("view-refresh"), s.syncNow)
+	s.syncButton = s.actionTool("Sync now", "Refresh feeds (F5). Automatic refresh every 15 minutes. Changes wait one minute before upload.", s.symbol("view-refresh"), s.syncNow)
 	s.syncButton.DefaultAction().SetEnabled(false)
+	s.uploadTimer = qt.NewQTimer2(s.QObject)
+	s.uploadTimer.SetSingleShot(true)
+	s.uploadTimer.SetTimerType(qt.PreciseTimer)
+	s.uploadTimer.OnTimeout(s.runNext)
 	s.syncTimer = qt.NewQTimer2(s.QObject)
 	s.syncTimer.OnTimeout(func() { s.syncNow(); s.checkUpdates(false) })
 	s.refresh = s.actionTool("Reconnect", "Sign in to update FreshRSS (Ctrl+R)", s.symbol("view-refresh"), func() {

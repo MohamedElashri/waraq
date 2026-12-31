@@ -200,8 +200,8 @@ func checkBatchSync(t *testing.T) {
 	b.undo.Click()
 	waitForGUI(t, func() bool { return !b.saving })
 	saved, err := db.Restore(t.Context())
-	if err != nil || len(saved.Pending) != 2 || !slices.Equal(saved.Pending, s.session.pending) || saved.Articles[0].Read || saved.Articles[1].Read || !saved.Articles[2].Read {
-		t.Fatal("offline undo lost latest per-article intent")
+	if err != nil || len(saved.Pending) != 0 || !slices.Equal(saved.Pending, s.session.pending) || saved.Articles[0].Read || saved.Articles[1].Read || !saved.Articles[2].Read {
+		t.Fatal("offline undo did not cancel unsent changes")
 	}
 	// Hold a server response while undoing a batch from the connected reader.
 	posted := make(chan string, 8)
@@ -236,18 +236,26 @@ func checkBatchSync(t *testing.T) {
 	c.syncing = &refresh{}
 	b.selectAll.Trigger()
 	b.star.Trigger()
+	waitForGUI(t, func() bool { return !b.saving })
+	if len(c.pending) != 3 || !s.uploadTimer.IsActive() || len(posted) != 0 {
+		t.Fatal("batch should wait one minute before uploading")
+	}
+	expireUploads(s)
 	waitForGUI(t, func() bool { return len(posted) == 1 })
 	b.undo.Click()
 	waitForGUI(t, func() bool { return !b.saving })
-	if len(c.pending) != 6 || len(c.syncing.edits) != 6 {
-		t.Fatal("in-flight edits lost pending reversals")
+	if len(c.pending) != 1 || c.pending[0].Value || len(c.syncing.edits) != 6 {
+		t.Fatal("only the in-flight change needs a corrective upload")
 	}
 	close(release)
+	waitForGUI(t, func() bool { return !c.busy })
+	if len(c.pending) != 1 || !s.uploadTimer.IsActive() || len(posted) != 1 {
+		t.Fatal("late acknowledgement lost the reversal or sent it early")
+	}
+	expireUploads(s)
 	waitForGUI(t, func() bool { return len(c.pending) == 0 })
-	for i := range 6 {
-		if len(posted) == 0 || (<-posted == freshrss.Starred) != (i < 3) {
-			t.Fatal("wrong server edit order")
-		}
+	if len(posted) != 2 || <-posted != freshrss.Starred || <-posted != "" {
+		t.Fatal("expected only the original star and its reversal")
 	}
 	for i := range lib.Articles {
 		lib.Articles[i].Starred = true
@@ -265,7 +273,7 @@ func checkBatchSync(t *testing.T) {
 	s.read.Click()
 	waitForGUI(t, func() bool { return !b.saving })
 	s.account.Click()
-	if len(b.stack) > 0 || b.undo.IsVisible() || len(b.selected) > 0 {
+	if s.uploadTimer.IsActive() || len(b.stack) > 0 || b.undo.IsVisible() || len(b.selected) > 0 {
 		t.Fatal("disconnect leaked account actions")
 	}
 	s.Close()

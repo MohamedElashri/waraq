@@ -66,7 +66,7 @@ func (s *shell) newSignIn() *signIn {
 	defer size.Delete()
 	logo.SetPixmap(s.WindowIcon().Pixmap3(size, d.DevicePixelRatioF()))
 	intro.AddWidget(logo.QWidget)
-	info := qt.NewQLabel3("Enable API access in FreshRSS and use your API password. Articles are cached locally without encryption. Signing in sends pending read and star changes.")
+	info := qt.NewQLabel3("Enable API access in FreshRSS and use your API password. Articles are cached locally without encryption. Read and star changes sync after one minute while signed in.")
 	info.SetWordWrap(true)
 	intro.AddWidget2(info.QWidget, 1)
 	layout.AddLayout(intro.QLayout)

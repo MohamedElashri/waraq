@@ -63,14 +63,15 @@ func (s *DB) Import(ctx context.Context, endpoint, user string, subs []freshrss.
 }
 
 // Refresh commits subscriptions, new items and verified changes to older
-// items together. Apply the shared history limit before returning the library.
-func (s *DB) Refresh(ctx context.Context, id int64, subs []freshrss.Subscription, articles []Article) (lib Library, err error) {
+// items together. Keep the current local value of flags edited during the
+// pull, even if an undo or acknowledgement already removed the queue entry.
+func (s *DB) Refresh(ctx context.Context, id int64, subs []freshrss.Subscription, articles []Article, protected ...Edit) (lib Library, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Library{}, err
 	}
 	defer rollback(tx, &err)
-	if err = updateLibrary(ctx, tx, id, subs, articles); err != nil {
+	if err = updateLibrary(ctx, tx, id, subs, articles, protected...); err != nil {
 		return Library{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -79,7 +80,7 @@ func (s *DB) Refresh(ctx context.Context, id int64, subs []freshrss.Subscription
 	return s.openAccount(ctx, id)
 }
 
-func updateLibrary(ctx context.Context, tx *sql.Tx, id int64, subs []freshrss.Subscription, articles []Article) error {
+func updateLibrary(ctx context.Context, tx *sql.Tx, id int64, subs []freshrss.Subscription, articles []Article, protected ...Edit) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM feeds WHERE account=?", id); err != nil {
 		return err
 	}
@@ -88,7 +89,7 @@ func updateLibrary(ctx context.Context, tx *sql.Tx, id int64, subs []freshrss.Su
 			return err
 		}
 	}
-	return insertArticles(ctx, tx, id, articles, true)
+	return insertArticles(ctx, tx, id, articles, true, protected...)
 }
 
 func (s *DB) Append(ctx context.Context, id int64, items []Article) (err error) {
@@ -103,7 +104,12 @@ func (s *DB) Append(ctx context.Context, id int64, items []Article) (err error) 
 	return tx.Commit()
 }
 
-func insertArticles(ctx context.Context, tx *sql.Tx, id int64, items []Article, refresh bool) error {
+func insertArticles(ctx context.Context, tx *sql.Tx, id int64, items []Article, refresh bool, protected ...Edit) error {
+	type key struct{ id, flag string }
+	keep := make(map[key]bool, len(protected))
+	for _, e := range protected {
+		keep[key{e.ID, e.Flag}] = true
+	}
 	query := `INSERT INTO articles(account,id,feed_id,feed,title,author,html,body,url,published,is_read,starred)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account,id) DO `
 	if refresh {
@@ -113,8 +119,10 @@ func insertArticles(ctx context.Context, tx *sql.Tx, id int64, items []Article, 
 			reader_text=CASE WHEN articles.url=excluded.url THEN reader_text ELSE '' END,
 			reader_scroll=CASE WHEN articles.url=excluded.url THEN reader_scroll ELSE 0 END,
 			reader_max=CASE WHEN articles.url=excluded.url THEN reader_max ELSE 0 END,
-			is_read=coalesce((SELECT value FROM edits WHERE account=excluded.account AND article=excluded.id AND flag=?),excluded.is_read),
-			starred=coalesce((SELECT value FROM edits WHERE account=excluded.account AND article=excluded.id AND flag=?),excluded.starred)`
+			is_read=CASE WHEN ? OR EXISTS(SELECT 1 FROM edits WHERE account=excluded.account AND article=excluded.id AND flag=?)
+				THEN articles.is_read ELSE excluded.is_read END,
+			starred=CASE WHEN ? OR EXISTS(SELECT 1 FROM edits WHERE account=excluded.account AND article=excluded.id AND flag=?)
+				THEN articles.starred ELSE excluded.starred END`
 	} else {
 		query += "NOTHING"
 	}
@@ -125,7 +133,7 @@ func insertArticles(ctx context.Context, tx *sql.Tx, id int64, items []Article, 
 	for _, a := range items {
 		args := []any{id, a.ID, a.FeedID, a.Feed, a.Title, a.Author, a.HTML, a.Text, a.URL, a.Published, a.Read, a.Starred}
 		if refresh {
-			args = append(args, freshrss.Read, freshrss.Starred)
+			args = append(args, keep[key{a.ID, freshrss.Read}], freshrss.Read, keep[key{a.ID, freshrss.Starred}], freshrss.Starred)
 		}
 		if _, err := stmt.ExecContext(ctx, args...); err != nil {
 			return errors.Join(err, stmt.Close())
@@ -190,13 +198,13 @@ func (s *DB) load(ctx context.Context, id int64) (lib Library, err error) {
 	if err = rows.Err(); err != nil {
 		return lib, err
 	}
-	rows, err = tx.QueryContext(ctx, "SELECT revision,article,flag,value FROM edits WHERE account=? ORDER BY revision", id)
+	rows, err = tx.QueryContext(ctx, "SELECT revision,article,flag,value,upload_at FROM edits WHERE account=? ORDER BY revision", id)
 	if err != nil {
 		return lib, err
 	}
 	for rows.Next() {
 		var e Edit
-		if err = rows.Scan(&e.Revision, &e.ID, &e.Flag, &e.Value); err != nil {
+		if err = rows.Scan(&e.Revision, &e.ID, &e.Flag, &e.Value, &e.UploadAt); err != nil {
 			return lib, err
 		}
 		lib.Pending = append(lib.Pending, e)

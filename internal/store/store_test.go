@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"waraq/internal/freshrss"
 )
@@ -49,7 +50,7 @@ func TestMigrationAndPrivacy(t *testing.T) {
 	}
 	var version int
 	check(t, db.db.QueryRow("PRAGMA user_version").Scan(&version))
-	if version != 6 {
+	if version != 7 {
 		t.Fatalf("initial schema version %d", version)
 	}
 	_, err = db.db.Exec("PRAGMA user_version=999")
@@ -213,7 +214,14 @@ func TestChangeManyRevisions(t *testing.T) {
 		t.Fatalf("batch did not match the stored changes: %+v", got)
 	}
 
-	// Undo the batch while a response for the original change is in flight.
+	// Undo the batch after both uploads have been attempted.
+	for _, edit := range first {
+		claimed, err := db.Claim(ctx, alice.ID, edit.Revision)
+		check(t, err)
+		if !claimed {
+			t.Fatalf("could not claim %v", edit)
+		}
+	}
 	undo, err := db.ChangeMany(ctx, alice.ID, ids, freshrss.Read, false)
 	check(t, err)
 	if len(undo) != 2 || undo[0].Revision <= first[1].Revision || undo[1].Revision <= undo[0].Revision {
@@ -245,15 +253,15 @@ func TestChangeManyRevisions(t *testing.T) {
 func TestChangeManyRollback(t *testing.T) {
 	ctx := t.Context()
 	db := openTestDB(t, filepath.Join(t.TempDir(), "library.db"))
-	alice, err := db.Import(ctx, endpoint, "alice", nil, []Article{{ID: "one"}, {ID: "two"}})
+	alice, err := db.Import(ctx, endpoint, "alice", nil, []Article{{ID: "one"}, {ID: "two", Starred: true}})
 	check(t, err)
 	_, err = db.Import(ctx, endpoint, "bob", nil, []Article{{ID: "other"}})
 	check(t, err)
-	_, err = db.Change(alice.ID, "one", freshrss.Starred, false)
+	_, err = db.Change(alice.ID, "one", freshrss.Starred, true)
 	check(t, err)
 	before, err := db.load(ctx, alice.ID)
 	check(t, err)
-	if edits, err := db.ChangeMany(ctx, alice.ID, []string{"one", "two", "other"}, freshrss.Starred, true); err == nil || len(edits) > 0 {
+	if edits, err := db.ChangeMany(ctx, alice.ID, []string{"one", "two", "other"}, freshrss.Starred, false); err == nil || len(edits) > 0 {
 		t.Fatalf("accepted partial batch: %+v, %v", edits, err)
 	}
 	if _, err := db.ChangeMany(ctx, alice.ID, []string{"one"}, "unknown", true); err == nil {
@@ -338,5 +346,132 @@ func TestSharedAppearance(t *testing.T) {
 	check(t, err)
 	if got.View.Appearance != want || got.View.Search != "alice" {
 		t.Fatalf("only appearance should follow account switches: %+v", got.View)
+	}
+}
+
+func TestDelayedUndo(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "library.db")
+	db := openTestDB(t, path)
+	items := []Article{{ID: "one", Published: 2}, {ID: "two", Published: 1}}
+	lib, err := db.Import(ctx, endpoint, "alice", nil, items)
+	check(t, err)
+	check(t, db.Activate(lib.ID))
+	ids := []string{"one", "two"}
+	minDue := time.Now().Add(time.Minute).UnixMilli()
+	first, err := db.ChangeMany(ctx, lib.ID, ids, freshrss.Read, true)
+	check(t, err)
+	if len(first) != 2 || first[0].UploadAt < minDue || first[0].UploadAt > time.Now().Add(time.Minute).UnixMilli() ||
+		first[1].UploadAt != first[0].UploadAt {
+		t.Fatalf("batch did not get a shared one-minute deadline: %+v", first)
+	}
+	star, err := db.Change(lib.ID, "one", freshrss.Starred, true)
+	check(t, err)
+	again, err := db.Change(lib.ID, "two", freshrss.Read, true)
+	check(t, err)
+	if again != first[1] {
+		t.Fatal("duplicate intent changed the deadline or revision")
+	}
+	check(t, db.Close())
+	db = openTestDB(t, path)
+	got, err := db.Restore(ctx)
+	check(t, err)
+	if !slices.Equal(got.Pending, []Edit{first[0], first[1], star}) {
+		t.Fatalf("restart changed deadlines or values: %+v", got.Pending)
+	}
+
+	// Only the first item has left the client. A wrong account cannot
+	// claim the second, and undo must affect only the read flag.
+	claimed, err := db.Claim(ctx, lib.ID+1, first[1].Revision)
+	check(t, err)
+	if claimed {
+		t.Fatal("claimed another account's edit")
+	}
+	for range 2 {
+		claimed, err := db.Claim(ctx, lib.ID, first[0].Revision)
+		check(t, err)
+		if !claimed {
+			t.Fatal("could not claim or retry the first edit")
+		}
+	}
+	undo, err := db.ChangeMany(ctx, lib.ID, ids, freshrss.Read, false)
+	check(t, err)
+	if len(undo) != 2 || undo[0].Revision <= star.Revision || undo[1] != (Edit{ID: "two", Flag: freshrss.Read}) {
+		t.Fatalf("expected one corrective write and one cancellation: %+v", undo)
+	}
+	for _, e := range first {
+		claimed, err := db.Claim(ctx, lib.ID, e.Revision)
+		check(t, err)
+		if claimed {
+			t.Fatal("claimed obsolete revision")
+		}
+	}
+	got, err = db.Restore(ctx)
+	check(t, err)
+	items[0].Starred = true
+	if !slices.Equal(got.Pending, []Edit{star, undo[0]}) || !slices.Equal(got.Articles, items) {
+		t.Fatalf("unexpected changes after undo: %+v", got)
+	}
+}
+
+func TestLegacyPendingEdit(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "library.db")
+	old, err := sql.Open("sqlite3", path)
+	check(t, err)
+	_, err = old.Exec(schemaV1+schemaV2+schemaV3+schemaV4+schemaV5+schemaV6+`
+		INSERT INTO accounts(id,endpoint,username) VALUES(1,'https://reader.example','alice');
+		UPDATE settings SET active=1;
+		INSERT INTO articles(account,id,feed_id,feed,title,html,body,url,published,is_read,starred)
+			VALUES(1,'one','feed','Space','Orbit','Text','Text','',42,0,1);
+		INSERT INTO edits(account,article,flag,value) VALUES(1,'one',?,1);`, freshrss.Starred)
+	check(t, err)
+	check(t, old.Close())
+	db := openTestDB(t, path)
+	got, err := db.Restore(ctx)
+	check(t, err)
+	last := Edit{ID: "one", Flag: freshrss.Starred, Revision: 1, Value: true}
+	if !slices.Equal(got.Pending, []Edit{last}) {
+		t.Fatalf("legacy edit should be ready immediately: %+v", got.Pending)
+	}
+	for _, desired := range []bool{false, true, false} {
+		next, err := db.Change(got.ID, last.ID, last.Flag, desired)
+		check(t, err)
+		if next.Revision <= last.Revision || next.Value != desired || next.UploadAt == 0 {
+			t.Fatalf("lost corrective edit after uncertain upload: %+v", next)
+		}
+		last = next
+	}
+}
+
+func TestRefreshAfterCancellation(t *testing.T) {
+	ctx := t.Context()
+	db := openTestDB(t, filepath.Join(t.TempDir(), "library.db"))
+	lib, err := db.Import(ctx, endpoint, "alice", nil, []Article{{ID: "one"}, {ID: "two"}})
+	check(t, err)
+	read, err := db.Change(lib.ID, "one", freshrss.Read, true)
+	check(t, err)
+	star, err := db.Change(lib.ID, "two", freshrss.Starred, true)
+	check(t, err)
+	// The merge has already captured these edits, then undo clears both
+	// pending rows before the refresh transaction takes its lock.
+	for _, e := range []Edit{read, star} {
+		undo, err := db.Change(lib.ID, e.ID, e.Flag, false)
+		check(t, err)
+		if undo.Revision != 0 {
+			t.Fatal("expected cancelled edit")
+		}
+	}
+	stale := []Article{{ID: "one", Published: 2, Read: true, Starred: true}, {ID: "two", Published: 1, Read: true, Starred: true}}
+	got, err := db.Refresh(ctx, lib.ID, nil, stale, read, star)
+	check(t, err)
+	want := []Article{{ID: "one", Published: 2, Starred: true}, {ID: "two", Published: 1, Read: true}}
+	if len(got.Pending) != 0 || !slices.Equal(got.Articles, want) {
+		t.Fatalf("merge overwrote undo or ignored an unrelated flag: %+v", got)
+	}
+	got, err = db.Refresh(ctx, lib.ID, nil, stale)
+	check(t, err)
+	if !slices.Equal(got.Articles, stale) {
+		t.Fatal("protection leaked into later refreshes")
 	}
 }

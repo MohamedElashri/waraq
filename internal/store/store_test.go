@@ -475,3 +475,33 @@ func TestRefreshAfterCancellation(t *testing.T) {
 		t.Fatal("protection leaked into later refreshes")
 	}
 }
+
+func TestCancelOnlyUnsentRevisions(t *testing.T) {
+	ctx := t.Context()
+	db := openTestDB(t, filepath.Join(t.TempDir(), "library.db"))
+	lib, err := db.Import(ctx, endpoint, "alice", nil, []Article{{ID: "one"}, {ID: "two"}})
+	check(t, err)
+	check(t, db.Activate(lib.ID))
+	edits, err := db.ChangeMany(ctx, lib.ID, []string{"one", "two"}, freshrss.Read, true)
+	check(t, err)
+	_, err = db.Claim(ctx, lib.ID, edits[0].Revision)
+	check(t, err)
+	ids := []int64{edits[0].Revision, edits[1].Revision}
+	wrong, err := db.CancelUnsent(ctx, lib.ID+1, ids)
+	check(t, err)
+	if len(wrong) > 0 {
+		t.Fatal("canceled another account")
+	}
+	restored, err := db.CancelUnsent(ctx, lib.ID, ids)
+	check(t, err)
+	got, err := db.Restore(ctx)
+	check(t, err)
+	if len(restored) != 1 || restored[0].ID != "two" || restored[0].Value || len(got.Pending) != 1 || got.Pending[0].Cancelable {
+		t.Fatal("cancellation affected a claimed revision")
+	}
+	for _, a := range got.Articles {
+		if a.Read != (a.ID == "one") {
+			t.Fatal("wrong restored flag")
+		}
+	}
+}

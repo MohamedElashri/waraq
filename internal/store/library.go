@@ -198,13 +198,13 @@ func (s *DB) load(ctx context.Context, id int64) (lib Library, err error) {
 	if err = rows.Err(); err != nil {
 		return lib, err
 	}
-	rows, err = tx.QueryContext(ctx, "SELECT revision,article,flag,value,upload_at FROM edits WHERE account=? ORDER BY revision", id)
+	rows, err = tx.QueryContext(ctx, "SELECT revision,article,flag,value,upload_at,original IS NOT NULL FROM edits WHERE account=? ORDER BY revision", id)
 	if err != nil {
 		return lib, err
 	}
 	for rows.Next() {
 		var e Edit
-		if err = rows.Scan(&e.Revision, &e.ID, &e.Flag, &e.Value, &e.UploadAt); err != nil {
+		if err = rows.Scan(&e.Revision, &e.ID, &e.Flag, &e.Value, &e.UploadAt, &e.Cancelable); err != nil {
 			return lib, err
 		}
 		lib.Pending = append(lib.Pending, e)

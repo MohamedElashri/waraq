@@ -35,10 +35,11 @@ type Article struct {
 }
 
 type Edit struct {
-	Revision int64
-	ID, Flag string
-	Value    bool
-	UploadAt int64 // Unix milliseconds. Zero for changes queued before schema v7.
+	Revision   int64
+	ID, Flag   string
+	Value      bool
+	Cancelable bool
+	UploadAt   int64 // Unix milliseconds. Zero for changes queued before schema v7.
 }
 
 // Appearance is embedded so existing layout JSON keeps its FontSize key.
@@ -385,6 +386,7 @@ func (s *DB) ChangeMany(ctx context.Context, account int64, ids []string, flag s
 		if err := previous.QueryRowContext(ctx, flag, account, id).Scan(&current, &original, &edit.Revision, &edit.UploadAt); err != nil {
 			return nil, err
 		}
+		edit.Cancelable = edit.Revision != 0 && original.Valid
 		if current == value {
 			edits[i] = edit // Repeating the same intent does not restart its timer.
 			continue
@@ -409,7 +411,7 @@ func (s *DB) ChangeMany(ctx context.Context, account int64, ids []string, flag s
 		if err != nil {
 			return nil, err
 		}
-		edits[i] = Edit{Revision: revision, ID: id, Flag: flag, Value: value, UploadAt: uploadAt}
+		edits[i] = Edit{Revision: revision, ID: id, Flag: flag, Value: value, UploadAt: uploadAt, Cancelable: original.Valid}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -431,4 +433,33 @@ func (s *DB) Claim(ctx context.Context, account, revision int64) (bool, error) {
 func (s *DB) Acknowledge(ctx context.Context, account, revision int64) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM edits WHERE account=? AND revision=?", account, revision)
 	return err
+}
+
+// CancelUnsent restores only the selected revisions that have never been
+// claimed. A newer decision or a possible server write must survive.
+func (s *DB) CancelUnsent(ctx context.Context, account int64, revisions []int64) (restored []Edit, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(tx, &err)
+	for _, rev := range revisions {
+		e := Edit{Revision: rev}
+		err = tx.QueryRowContext(ctx, `DELETE FROM edits WHERE account=? AND revision=? AND original IS NOT NULL RETURNING article,flag,original`, account, rev).Scan(&e.ID, &e.Flag, &e.Value)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		column := "is_read"
+		if e.Flag == freshrss.Starred {
+			column = "starred"
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE articles SET "+column+"=? WHERE account=? AND id=?", e.Value, account, e.ID); err != nil {
+			return nil, err
+		}
+		restored = append(restored, e)
+	}
+	return restored, tx.Commit()
 }

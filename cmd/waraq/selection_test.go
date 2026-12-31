@@ -183,6 +183,15 @@ func checkBatchSync(t *testing.T) {
 	s.db = db
 	s.showLibrary(lib)
 	b := &s.bulk
+	s.selectRow(0)
+	if len(b.stack) != 0 || len(s.session.pending) != 1 || !s.pendingButton.IsVisible() {
+		t.Fatal("read on open should be separately reversible")
+	}
+	s.cancelPending([]int64{s.session.pending[0].Revision})
+	waitForGUI(t, func() bool { return !b.saving })
+	if s.current.read || len(s.session.pending) != 0 || s.pendingButton.IsVisible() {
+		t.Fatal("failed to restore auto-read")
+	}
 	// A stale target must abort the whole operation, including the undo step.
 	s.load(append(slices.Clone(s.items), article{id: "not-cached", name: "Missing"}))
 	if !b.includeNew.IsVisible() {

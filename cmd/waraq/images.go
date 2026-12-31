@@ -105,7 +105,7 @@ func (s *shell) drawArticle() {
 	if s.loadedFeedIcons[article.feedID] {
 		icon = s.feedIcons[article.feedID]
 	}
-	renderArticle(s.view, &article, s.setHeaderIcon(icon), func(raw string) (int, int, int) {
+	renderArticle(s.view, &article, s.appearance, s.setHeaderIcon(icon), func(raw string) (int, int, int) {
 		src := images.Source(raw, p.base)
 		if src == "" {
 			return 0, 0, 0

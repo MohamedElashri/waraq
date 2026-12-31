@@ -110,6 +110,7 @@ func (s *shell) connected(next *session) {
 		next.fullHead = lib.View.FullHistoryHead
 		next.imageFeeds, next.readerFeeds = lib.ImageFeeds, lib.ReaderFeeds
 		s.session = next
+		s.applySyncPreferences(lib.View.SyncMinutes, lib.View.NotificationMin)
 		s.account.DefaultAction().SetIcon(qt.QIcon_FromTheme("network-disconnect"))
 		s.account.DefaultAction().SetText("Disconnect")
 		// Settle the offline controls before measuring saved reading positions.
@@ -144,7 +145,7 @@ func (s *shell) connected(next *session) {
 		s.refresh.DefaultAction().SetIcon(s.symbol("view-refresh"))
 		s.refresh.DefaultAction().SetEnabled(false)
 		s.setRefreshCommand("Reconnect", "Reconnect or retry (Ctrl+R)")
-		s.syncTimer.Start(int((15 * time.Minute).Milliseconds()))
+		s.updateSyncTimer()
 		s.checkUpdates(false)
 	}
 	if retrySync && s.session.download == nil {
@@ -229,10 +230,10 @@ func (s *shell) accountAction() {
 	s.autoConnect.SetChecked(false)
 	s.autoConnect.SetEnabled(false)
 	s.readingPreferences(store.View{}, false)
+	s.applySyncPreferences(0, 0)
 	s.history = readingHistory{}
 	s.clearSearches()
 	s.bulk.stack = nil
-	s.syncTimer.Stop()
 	s.fitToolbar()
 	s.syncButton.DefaultAction().SetEnabled(false)
 	s.syncButton.DefaultAction().SetText("Sync now")

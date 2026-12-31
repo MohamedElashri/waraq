@@ -75,7 +75,7 @@ func (s *shell) searchScope() {
 	name := s.filters[s.active].node.Text(0)
 	s.search.SetPlaceholderText("Search " + name)
 	s.search.SetAccessibleDescription("Search in " + name + ". Alt+Down for options.")
-	s.search.SetToolTip("Search in " + html.EscapeString(name) + " (Ctrl+F). Alt+Down for options.")
+	s.search.SetToolTip("Search in " + html.EscapeString(name) + shortcutHint(s.shortcutAction("find-articles")) + ". Alt+Down for options.")
 }
 
 // Only completed queries enter the session list. The active query is

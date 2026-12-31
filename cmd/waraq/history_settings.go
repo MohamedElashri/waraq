@@ -38,19 +38,41 @@ func (s *shell) showHistorySettings() {
 	layout.SetSpacing(unit)
 	layout.SetSizeConstraint(qt.QLayout__SetFixedSize)
 	form := qt.NewQFormLayout2()
+	fields := newHistoryFields(form, s.historyLimit)
+	layout.AddLayout(form.QLayout)
+	fields.info.SetFixedWidth(23 * unit)
+	layout.AddWidget(fields.info.QWidget)
+	buttons := qt.NewQDialogButtonBox4(qt.QDialogButtonBox__Ok | qt.QDialogButtonBox__Cancel)
+	buttons.OnRejected(d.Reject)
+	buttons.OnAccepted(func() {
+		if err := s.applyHistoryLimit(fields.limit()); err != nil {
+			fields.info.SetText("Could not save article history settings. Check the local library and try again.")
+			return
+		}
+		d.Accept()
+	})
+	layout.AddWidget(buttons.QWidget)
+	d.Open()
+}
+
+type historyFields struct {
+	mode   *qt.QComboBox
+	amount *qt.QSpinBox
+	info   *qt.QLabel
+}
+
+func newHistoryFields(form *qt.QFormLayout, current store.HistoryLimit) historyFields {
 	mode := qt.NewQComboBox2()
+	mode.SetAccessibleName("Article history")
 	mode.AddItems([]string{"Everything in FreshRSS", "By read article count", "By publication date"})
-	form.AddRow3("&Download", mode.QWidget)
+	form.AddRow3("Article &history", mode.QWidget)
 	amount := qt.NewQSpinBox2()
 	amount.SetRange(1, math.MaxInt32)
 	amount.SetAccessibleName("History limit")
 	form.AddRow(nil, amount.QWidget)
-	layout.AddLayout(form.QLayout)
 	info := qt.NewQLabel2()
 	info.SetWordWrap(true)
-	info.SetFixedWidth(23 * unit)
-	layout.AddWidget(info.QWidget)
-	count, days := s.historyLimit.Count, s.historyLimit.Days
+	count, days := current.Count, current.Days
 	if count == 0 {
 		count = 1000
 	}
@@ -80,32 +102,26 @@ func (s *shell) showHistorySettings() {
 		}
 		info.SetText(detail + " This setting applies to all accounts.")
 	}
-	if s.historyLimit.Count != 0 {
+	if current.Count != 0 {
 		mode.SetCurrentIndex(1)
 	}
-	if s.historyLimit.Days != 0 {
+	if current.Days != 0 {
 		mode.SetCurrentIndex(2)
 	}
 	change(mode.CurrentIndex())
 	mode.OnCurrentIndexChanged(change)
-	buttons := qt.NewQDialogButtonBox4(qt.QDialogButtonBox__Ok | qt.QDialogButtonBox__Cancel)
-	buttons.OnRejected(d.Reject)
-	buttons.OnAccepted(func() {
-		var limit store.HistoryLimit
-		switch mode.CurrentIndex() {
-		case 1:
-			limit.Count = amount.Value()
-		case 2:
-			limit.Days = amount.Value()
-		}
-		if err := s.applyHistoryLimit(limit); err != nil {
-			info.SetText("Could not save article history settings. Check the local library and try again.")
-			return
-		}
-		d.Accept()
-	})
-	layout.AddWidget(buttons.QWidget)
-	d.Open()
+	return historyFields{mode, amount, info}
+}
+
+func (f historyFields) limit() store.HistoryLimit {
+	switch f.mode.CurrentIndex() {
+	case 1:
+		return store.HistoryLimit{Count: f.amount.Value()}
+	case 2:
+		return store.HistoryLimit{Days: f.amount.Value()}
+	default:
+		return store.HistoryLimit{}
+	}
 }
 
 func (s *shell) applyHistoryLimit(limit store.HistoryLimit) error {
@@ -117,6 +133,14 @@ func (s *shell) applyHistoryLimit(limit store.HistoryLimit) error {
 			return err
 		}
 	}
+	s.changeHistoryLimit(limit)
+	return nil
+}
+
+func (s *shell) changeHistoryLimit(limit store.HistoryLimit) {
+	if s.historyLimit == limit {
+		return
+	}
 	s.historyLimit = limit
 	s.signIn.history.SetText(historySummary(limit) + "...")
 	if c := s.session; c != nil {
@@ -127,5 +151,4 @@ func (s *shell) applyHistoryLimit(limit store.HistoryLimit) error {
 			s.runNext()
 		}
 	}
-	return nil
 }

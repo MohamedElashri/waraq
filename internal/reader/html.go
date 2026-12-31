@@ -16,6 +16,8 @@ const HeaderIcon = "waraq-feed:icon"
 type Header struct {
 	Feed, Author, Title, Date string
 	IconSize                  int
+	BodyAlignment             string
+	HideArticleDetails        bool
 }
 
 // InlineImage maps an untrusted source to an already decoded local resource.
@@ -35,8 +37,9 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 	if strings.EqualFold(author, strings.TrimSpace(feed)) {
 		author = ""
 	}
-	if feed != "" || author != "" {
-		if feed == "" || author == "" {
+	showAuthor := author != "" && !header.HideArticleDetails
+	if feed != "" || showAuthor {
+		if feed == "" || !showAuthor {
 			// Leave room for a late publisher icon even without a byline.
 			out.WriteString(`<p class="publisher">`)
 		} else {
@@ -59,7 +62,7 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 		} else {
 			out.WriteString(html.EscapeString(m.displayText(feed)))
 		}
-		if author != "" {
+		if showAuthor {
 			if feed != "" {
 				out.WriteString("<br>")
 			}
@@ -74,16 +77,25 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 		out.WriteString("<h1>" + html.EscapeString(m.displayText(title)) + "</h1>")
 	}
 	if date := header.Date; date != "" {
-		align := ""
-		if IsRTL(title) {
-			align = ` align="right"`
+		if !header.HideArticleDetails {
+			align := ""
+			if IsRTL(title) {
+				align = ` align="right"`
+			}
+			out.WriteString(`<p class="published"` + align + ">" + html.EscapeString(date) + "</p>")
 		}
-		out.WriteString(`<p class="published"` + align + ">" + html.EscapeString(date) + "</p>")
 		if author != "" {
 			removeRepeatedByline(leadingContent(doc), author, date)
 		}
 	}
-	m.writeNode(&out, doc, "")
+	switch header.BodyAlignment {
+	case "left", "right", "center", "justify":
+		out.WriteString(`<div align="` + header.BodyAlignment + `">`)
+		m.writeNode(&out, doc, "")
+		out.WriteString("</div>")
+	default:
+		m.writeNode(&out, doc, "")
+	}
 	return out.String(), nil
 }
 

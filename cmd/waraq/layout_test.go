@@ -212,11 +212,11 @@ func checkWindowFit(t *testing.T) {
 		t.Fatal("narrow window must fit the toolbar and all three panes")
 	}
 	s.Resize(1200, 780)
-	s.showAppearance()
+	s.showSettings()
 	qt.QCoreApplication_ProcessEvents()
 	d := qt.QApplication_ActiveModalWidget()
 	if d == nil || d.Width() > screen.Width() || d.Height() > screen.Height() {
-		t.Fatal("Reader Appearance exceeded the available desktop")
+		t.Fatal("Settings exceeded the available desktop")
 	}
 	d.Close()
 	s.Close()

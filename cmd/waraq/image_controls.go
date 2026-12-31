@@ -85,7 +85,7 @@ func (s *shell) imageActions() {
 }
 
 func (s *shell) confirmAction(caption, title, detail, action string, yes func()) {
-	box := qt.NewQMessageBox6(qt.QMessageBox__Question, caption, "", qt.QMessageBox__Cancel, s.QWidget)
+	box := qt.NewQMessageBox6(qt.QMessageBox__Question, caption, "", qt.QMessageBox__Cancel, s.settingsParent())
 	box.SetAttribute(qt.WA_DeleteOnClose)
 	box.SetTextFormat(qt.PlainText)
 	box.SetText(title)

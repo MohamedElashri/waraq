@@ -45,9 +45,13 @@ type Edit struct {
 
 // Appearance is embedded so existing layout JSON keeps its FontSize key.
 type Appearance struct {
-	FontFamily, Theme                          string
-	FontSize                                   int
-	LineSpacing, ParagraphSpacing, ColumnWidth string
+	FontFamily, Theme                            string
+	FontSize                                     int
+	LineSpacing, ParagraphSpacing, ColumnWidth   string
+	InterfaceFont, AccentColor                   string `json:",omitempty"`
+	InterfaceSize                                int    `json:",omitempty"`
+	TextAlignment, DefaultReaderView, LinkAction string `json:",omitempty"`
+	HideArticleDetails                           bool   `json:",omitempty"`
 }
 
 type Timeline struct {
@@ -61,9 +65,11 @@ type Workspace struct {
 	Splitters                 map[string][]byte
 	ToolbarOrder, HiddenTools []string
 	CompactToolbar            bool
-	ToolbarMigrated           bool     `json:",omitempty"`
-	SmartFeedOrder            []string `json:",omitempty"`
-	HiddenSmartFeeds          []string `json:",omitempty"`
+	ToolbarMigrated           bool              `json:",omitempty"`
+	HideReadFeeds             bool              `json:",omitempty"`
+	SmartFeedOrder            []string          `json:",omitempty"`
+	HiddenSmartFeeds          []string          `json:",omitempty"`
+	Shortcuts                 map[string]string `json:",omitempty"`
 }
 
 type sharedLayout struct {
@@ -89,19 +95,20 @@ type View struct {
 	Saved  []SavedSearch
 	Filter SearchFilter
 	Appearance
-	History                HistoryLimit `json:"-"`
-	Timeline               Timeline     `json:"-"`
-	Workspace              Workspace    `json:"-"`
-	Scope, Search, Article string
-	UnreadOnly             bool
-	Collapsed              []string
-	FullHistoryHead        string `json:",omitempty"`
-	Scroll, ListScroll     int
-	ReaderView             bool
-	AutoConnect            bool
-	ManualRead, Notify     bool
-	Geometry, Splitter     []byte
-	Changes                map[string]Positions `json:"-"`
+	History                      HistoryLimit `json:"-"`
+	Timeline                     Timeline     `json:"-"`
+	Workspace                    Workspace    `json:"-"`
+	Scope, Search, Article       string
+	UnreadOnly                   bool
+	Collapsed                    []string
+	FullHistoryHead              string `json:",omitempty"`
+	Scroll, ListScroll           int
+	ReaderView                   bool
+	AutoConnect                  bool
+	ManualRead, Notify           bool
+	SyncMinutes, NotificationMin int `json:",omitempty"`
+	Geometry, Splitter           []byte
+	Changes                      map[string]Positions `json:"-"`
 }
 
 type Library struct {

@@ -14,6 +14,12 @@ const (
 	mirrored = "mirrored"
 )
 
+var workspaceLayouts = []struct{ key, label string }{
+	{columns, "Three columns"},
+	{stacked, "Article below timeline"},
+	{mirrored, "Library on right"},
+}
+
 // QSplitter clamps each size to the pane minimum before scaling. Use
 // weights large enough to keep the proportions even at large font sizes.
 func columnSizes() []int {
@@ -28,21 +34,16 @@ func fitWindow(window *qt.QWidget, width, height int) {
 }
 
 func (s *shell) layoutCommands() {
-	menu := s.menu.AddMenuWithTitle("Layout")
+	menu := qt.NewQMenu4("Layout", s.QWidget)
 	s.layoutMenu = menu
 	s.tools.configure = qt.NewQAction5("Configure Toolbar...", s.QObject)
 	s.tools.configure.SetIcon(qt.QIcon_FromTheme("configure-toolbars"))
 	s.tools.configure.OnTriggered(func() {
-		configureToolbar(s.QWidget, s.toolbarChoices(s.workspace), s.tools.defaults, s.workspace.CompactToolbar, s.applyToolbar)
+		configureToolbar(s.settingsParent(), s.toolbarChoices(s.workspace), s.tools.defaults, s.workspace.CompactToolbar, s.applyToolbar)
 	})
-	s.menu.AddAction(s.tools.configure)
 	group := qt.NewQActionGroup(menu.QObject)
 	s.layouts = make(map[string]*qt.QAction)
-	for _, layout := range []struct{ key, label string }{
-		{columns, "Three Columns"},
-		{stacked, "Article Below Timeline"},
-		{mirrored, "Library on Right"},
-	} {
+	for _, layout := range workspaceLayouts {
 		a := qt.NewQAction5(layout.label, menu.QObject)
 		a.SetCheckable(true)
 		group.AddAction(a)
@@ -57,15 +58,15 @@ func (s *shell) layoutCommands() {
 		})
 	}
 	menu.AddSeparator()
-	reset := qt.NewQAction5("Reset Pane Sizes", menu.QObject)
-	reset.OnTriggered(func() {
+	s.resetPanes = qt.NewQAction5("Reset Pane Sizes", menu.QObject)
+	s.resetPanes.OnTriggered(func() {
 		delete(s.workspace.Splitters, s.workspace.Layout)
 		if s.workspace.Layout == stacked {
 			delete(s.workspace.Splitters, "vertical")
 		}
 		s.arrangePanes(s.workspace.Layout)
 	})
-	menu.AddAction(reset)
+	menu.AddAction(s.resetPanes)
 }
 
 func (s *shell) savePanes() {
@@ -78,7 +79,9 @@ func (s *shell) savePanes() {
 
 func (s *shell) restoreWorkspace(v store.View) {
 	s.workspace = v.Workspace
+	s.hideReadFeeds.SetChecked(v.Workspace.HideReadFeeds)
 	s.workspace.Splitters = maps.Clone(v.Workspace.Splitters)
+	s.workspace.Shortcuts = maps.Clone(v.Workspace.Shortcuts)
 	if s.workspace.Splitters == nil {
 		s.workspace.Splitters = make(map[string][]byte)
 	}
@@ -87,6 +90,7 @@ func (s *shell) restoreWorkspace(v store.View) {
 	}
 	s.arrangePanes(v.Workspace.Layout)
 	s.applyToolbar(s.toolbarChoices(v.Workspace), v.Workspace.CompactToolbar)
+	s.applyShortcuts(s.workspace.Shortcuts)
 }
 
 func (s *shell) paneTabOrder() {

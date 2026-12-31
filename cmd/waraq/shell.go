@@ -24,8 +24,10 @@ type shell struct {
 	splitter, stack                *qt.QSplitter
 	readerWidget                   *qt.QWidget
 	workspace                      store.Workspace
+	settings                       *qt.QDialog
 	layouts                        map[string]*qt.QAction
 	layoutMenu                     *qt.QMenu
+	resetPanes                     *qt.QAction
 	tools                          toolbarControls
 	db                             *store.DB
 	day                            time.Time
@@ -36,6 +38,8 @@ type shell struct {
 	pendingButton                  *qt.QToolButton
 	autoConnect                    *qt.QAction
 	readOnLeave, notify            *qt.QAction
+	syncMinutes, notificationMin   int
+	shortcutBindings               []shortcutBinding
 	readingID                      string // Unread article explicitly opened in this session.
 	retryConnect                   *qt.QTimer
 	stopConnect                    context.CancelFunc
@@ -135,7 +139,9 @@ func newShell(items []article, open func(*qt.QUrl) bool) *shell {
 	s.splitter.SetStretchFactor(1, 1)
 	s.splitter.SetStretchFactor(2, 1)
 	s.signIn = s.newSignIn()
+	s.setupShortcutBindings()
 	s.OnDestroyed(func() {
+		s.releaseAppTheme()
 		s.cancelRequests()
 		if s.pictures.stopClear != nil {
 			s.pictures.stopClear()
@@ -177,7 +183,7 @@ func newShell(items []article, open func(*qt.QUrl) bool) *shell {
 			s.refreshInitials()
 			s.list.Viewport().Update()
 		}
-		if e.Type() == qt.QEvent__PaletteChange && s.appearance.Theme == "System" {
+		if e.Type() == qt.QEvent__PaletteChange && s.appearance.Theme == "System" && !changingAppTheme {
 			s.rerender()
 		}
 	})
@@ -337,14 +343,14 @@ func (s *shell) connectionControls() {
 	s.bulk.undoTimer.OnTimeout(s.updateUndo)
 	bar.OnMessageChanged(func(string) { s.updateFooter() })
 	bar.Hide()
-	s.syncButton = s.actionTool("Sync now", "Refresh feeds (F5). Automatic refresh every 15 minutes. Changes wait one minute before upload.", s.symbol("view-refresh"), s.syncNow)
+	s.syncButton = s.actionTool("Sync now", "Refresh feeds. Changes wait one minute before upload.", s.symbol("view-refresh"), s.syncNow)
 	s.syncButton.DefaultAction().SetEnabled(false)
 	s.uploadTimer = qt.NewQTimer2(s.QObject)
 	s.uploadTimer.SetSingleShot(true)
 	s.uploadTimer.SetTimerType(qt.PreciseTimer)
 	s.uploadTimer.OnTimeout(s.runNext)
 	s.syncTimer = qt.NewQTimer2(s.QObject)
-	s.syncTimer.OnTimeout(func() { s.syncNow(); s.checkUpdates(false) })
+	s.syncTimer.OnTimeout(s.periodicRefresh)
 	s.refresh = s.actionTool("Reconnect", "Sign in to update FreshRSS (Ctrl+R)", s.symbol("view-refresh"), func() {
 		if s.session != nil {
 			s.loadOrRetry()

@@ -12,6 +12,7 @@ import (
 	"github.com/mappu/miqt/qt6/mainthread"
 
 	"waraq/internal/reader"
+	"waraq/internal/store"
 	"waraq/internal/update"
 )
 
@@ -198,15 +199,20 @@ func readerCursorAt(view *qt.QTextBrowser, point *qt.QPointF) qt.CursorShape {
 }
 
 func showArticle(view *qt.QTextBrowser, a *article) {
-	renderArticle(view, a, 0, nil)
+	renderArticle(view, a, store.Appearance{}, 0, nil)
 }
 
-func renderArticle(view *qt.QTextBrowser, a *article, iconSize int, inline reader.InlineImage) {
+func renderArticle(view *qt.QTextBrowser, a *article, appearance store.Appearance, iconSize int, inline reader.InlineImage) {
 	header := reader.Header{
 		Feed: a.feed, Author: a.author, Title: a.name, IconSize: iconSize,
-		Date: a.published.Local().Format("2 Jan 2006, 15:04"),
+		Date: a.published.Local().Format("2 Jan 2006, 15:04"), BodyAlignment: appearance.TextAlignment,
+		HideArticleDetails: appearance.HideArticleDetails,
 	}
-	body, err := reader.RenderArticle(a.html, header, inline)
+	renderReaderHTML(view, a.html, header, inline)
+}
+
+func renderReaderHTML(view *qt.QTextBrowser, source string, header reader.Header, inline reader.InlineImage) {
+	body, err := reader.RenderArticle(source, header, inline)
 	if err != nil {
 		view.SetPlainText("This article could not be displayed.")
 		return

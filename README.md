@@ -55,21 +55,28 @@ Open **Waraq** from the desktop menu or run `~/.local/bin/waraq`. Choose
 
 To sign in, enable API access in FreshRSS and enter your server URL, username
 and **API password**. Save your sign-in in the desktop keyring to use
-**Account > Reconnect on Startup**. Otherwise Waraq starts offline. The local
+**Settings > Sync & Offline > Reconnect on startup**. Otherwise Waraq starts offline. The local
 article cache is unencrypted.
 
 An article stays unread while you read it. Waraq marks it read when you
 move to another article or leave the view. Previews, closing Waraq and
 disconnecting leave it unread. Press **M** to change the current state
-immediately. For manual marking only, turn off **Account > Mark Read When
-Leaving an Article**. Notifications for new articles are also optional.
+immediately. For manual marking only, turn off **Settings > Reading > Mark read
+when leaving an article**.
+
+Open **Settings** with **Ctrl+,**. Appearance controls the theme, interface
+font and size, accent color, and workspace layout. Reading controls article
+typography, alignment, details, and link behavior. You can also prefer saved
+Reader View text when it is available. Use **Sync & Offline** to choose a
+refresh interval and notification threshold per account, and **Shortcuts**
+to edit key bindings or restore the defaults.
 
 Read and star changes are saved locally right away. Waraq waits one minute
 from each change before uploading it, even with **Sync Now**. Reverse it during that
 minute or open **Pending Changes** to cancel unsent edits, including automatic reads.
 
 Waraq downloads all available articles in the background by default. Choose
-**Article History** at sign-in or under **Menu > Account** to limit read history
+**Article History** at sign-in or under **Settings > Sync & Offline** to limit read history
 by article count or days. The setting applies to all accounts. Syncing or
 restarting removes older read articles locally. Waraq always keeps unread,
 starred, unsynced and **Read Later** articles. **Continue Reading** shows
@@ -83,6 +90,7 @@ partially read articles. Both lists are local to this device.
 | Save a search in the sidebar | **Search Options > Advanced Search** |
 | Load the full article in Reader View | **Ctrl+Shift+R** |
 | Load images for this article (blocked by default) | **Ctrl+I** |
+| Open Settings | **Ctrl+,** |
 | Show keyboard shortcuts | **F1** |
 
 Select articles and choose **Prepare for Offline Reading** to download text
@@ -99,10 +107,10 @@ open the release page.
 
 ## Looks
 
-| Find text in Reading Mode | Preview a reader theme |
+| Find text in Reading Mode | Adjust reading settings |
 | :---: | :---: |
-| [![Reading Mode with the word offline highlighted and a match count](docs/reading-mode.png)](docs/reading-mode.png) | [![Reader Appearance previewing Georgia on a sepia background](docs/appearance.png)](docs/appearance.png) |
-| **F11** to focus on the article, **Ctrl+Shift+F** to find text | **Ctrl+,** to change the font, spacing, width and colors |
+| [![Reading Mode with the word offline highlighted and a match count](docs/reading-mode.png)](docs/reading-mode.png) | [![Settings open to Reading, with typography controls and an article preview](docs/appearance.png)](docs/appearance.png) |
+| **F11** to focus on the article, **Ctrl+Shift+F** to find text | **Ctrl+,** opens Settings for appearance, reading, library, sync, and shortcuts |
 
 ## Build from source
 

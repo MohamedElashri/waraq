@@ -11,8 +11,10 @@ import (
 	"waraq/internal/store"
 )
 
-const readerLoading = "Loading Reader View... Press Ctrl+Shift+R to stop."
+const readerLoading = "Loading Reader View..."
 const readerTip = "Reader View (Ctrl+Shift+R). Loading the page shares your IP address with the website."
+const savedReaderView = "saved"
+const copyReaderLink = "copy"
 
 type readerControls struct {
 	toggle, prefer *qt.QAction
@@ -106,7 +108,8 @@ func (s *shell) prepareReader() {
 	if a == nil || p.id != a.id || p.original != a.original || p.feed != a.feedID {
 		p.reset(a)
 		if a != nil && a.readerHTML != "" {
-			p.on = s.readerMatch(searchKey(strings.TrimSpace(s.search.Text()))) || (s.session != nil && s.session.readerFeeds[a.feedID])
+			p.on = s.appearance.DefaultReaderView == savedReaderView || s.readerMatch(searchKey(strings.TrimSpace(s.search.Text()))) ||
+				(s.session != nil && s.session.readerFeeds[a.feedID])
 			if s.filters[s.active].key == "continue" {
 				_, p.on = s.progress(a)
 			}

@@ -6,16 +6,18 @@ import (
 	qt "github.com/mappu/miqt/qt6"
 )
 
-func (s *shell) navigationCommands(bind func(string, func()) *qt.QAction) {
+func (s *shell) navigationCommands(bind func(string, func()) *qt.QAction) *qt.QMenu {
 	m := s.menu.AddMenuWithTitle("Navigate")
-	add := func(label, key string, fn func()) {
+	add := func(id, label, key string, fn func()) {
 		a := bind(key, fn)
 		a.SetText(label)
 		m.AddAction(a)
+		s.addShortcutBinding(id, label, a)
 	}
-	add("Go to Feed or Folder...", "Ctrl+K", func() { s.switchFeed() })
-	add("Next Unread Feed", "Ctrl+PgDown", func() { s.stepFeed(1) })
-	add("Previous Unread Feed", "Ctrl+PgUp", func() { s.stepFeed(-1) })
+	add("go-to-feed", "Go to Feed or Folder...", "Ctrl+K", func() { s.switchFeed() })
+	add("next-unread-feed", "Next Unread Feed", "Ctrl+PgDown", func() { s.stepFeed(1) })
+	add("previous-unread-feed", "Previous Unread Feed", "Ctrl+PgUp", func() { s.stepFeed(-1) })
+	return m
 }
 
 func (s *shell) goToScope(key string) {

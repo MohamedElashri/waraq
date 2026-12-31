@@ -16,6 +16,8 @@ func (s *shell) shortcutHelp() {
 	layout.SetHorizontalSpacing(2 * unit)
 	layout.SetVerticalSpacing(unit)
 
+	keys := s.shortcutLabel
+	pair := func(first, second string) string { return keys(first) + " / " + keys(second) }
 	group := func(row, column int, title string, bindings [][2]string) {
 		grid := qt.NewQGridLayout2()
 		grid.SetHorizontalSpacing(unit)
@@ -33,13 +35,13 @@ func (s *shell) shortcutHelp() {
 		layout.AddLayout3(grid.QLayout, row, column, qt.AlignTop)
 	}
 	group(0, 0, "Navigation", [][2]string{
-		{"Ctrl+F", "Search articles"},
-		{"Ctrl+K", "Jump to feed or folder"},
-		{"Ctrl+PgUp / PgDown", "Previous or next unread feed"},
+		{keys("find-articles"), "Search articles"},
+		{keys("go-to-feed"), "Jump to feed or folder"},
+		{pair("previous-unread-feed", "next-unread-feed"), "Previous or next unread feed"},
 		{"Alt+Down", "Search options while typing"},
-		{"Alt+Left / Right", "Back or forward in history"},
-		{"F9", "Show or hide the library"},
-		{"F11", "Toggle reading mode"},
+		{pair("back", "forward"), "Back or forward in history"},
+		{keys("show-library"), "Show or hide the library"},
+		{keys("reading-mode"), "Toggle reading mode"},
 		{"Escape", "Close find, exit mode, clear group or search"},
 		{"Left / Right", "Move between panes"},
 		{"Up / Down", "Move through the article list"},
@@ -47,33 +49,33 @@ func (s *shell) shortcutHelp() {
 		{"Shift+F10", "Article or selection menu"},
 	})
 	group(0, 1, "Article list and reader", [][2]string{
-		{"Space", "Scroll or go to next unread"},
-		{"N", "Next unread in this view"},
-		{"J / K", "Next or previous article"},
+		{keys("page-or-advance"), "Scroll or go to next unread"},
+		{keys("next-unread"), "Next unread in this view"},
+		{pair("next-article", "previous-article"), "Next or previous article"},
 		{"Ctrl+A", "Select all timeline results"},
 		{"Shift+Up / Down", "Extend selection"},
-		{"M", "Mark read or unread"},
-		{"S", "Star or unstar"},
-		{"O", "Open original in browser"},
-		{"Ctrl+Shift+C", "Copy article link"},
+		{keys("toggle-read"), "Mark read or unread"},
+		{keys("toggle-star"), "Star or unstar"},
+		{keys("open-original"), "Open original in browser"},
+		{keys("copy-link"), "Copy article link"},
 	})
 	group(1, 0, "Application", [][2]string{
 		{"Ctrl+Z", "Undo read or star change"},
-		{"Ctrl+R", "Reconnect or retry"},
-		{"F5", "Sync now when signed in"},
+		{keys("reconnect"), "Reconnect or retry"},
+		{keys("sync"), "Sync now when signed in"},
 		{"F10", "Application menu"},
+		{"Ctrl+,", "Settings"},
 		{"F1", "Keyboard shortcuts"},
 		{"Ctrl+Q", "Quit Waraq"},
 	})
 	group(1, 1, "Reader", [][2]string{
-		{"Ctrl+Shift+F", "Find in article"},
-		{"F3 / Shift+F3", "Next or previous match"},
-		{"Ctrl+,", "Reader appearance"},
-		{"Ctrl+Shift+R", "Toggle Reader View"},
-		{"Ctrl+I", "Load or stop article images"},
-		{"Ctrl++ or Ctrl+=", "Larger text"},
-		{"Ctrl+-", "Smaller text"},
-		{"Ctrl+0", "Reset to 13 pt"},
+		{keys("find-in-article"), "Find in article"},
+		{pair("next-match", "previous-match"), "Next or previous match"},
+		{keys("reader-view"), "Toggle Reader View"},
+		{keys("article-images"), "Load or stop article images"},
+		{keys("larger-text"), "Larger text"},
+		{keys("smaller-text"), "Smaller text"},
+		{keys("reset-text-size"), "Reset article text size"},
 	})
 
 	scroll := qt.NewQScrollArea2()

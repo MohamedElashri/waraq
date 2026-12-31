@@ -68,11 +68,15 @@ func checkPublisherIcon(t *testing.T) {
 	pic := image.NewRGBA(image.Rect(0, 0, 16, 8))
 	pic.SetRGBA(0, 0, color.RGBA{R: 253, A: 255})
 	icon := publisherIcon(pic, 48)
-	small := icon.Pixmap2(16, 16).ToImage()
+	// Inspect frame pixels at native resolution even on a scaled desktop.
+	smallSize, largeSize := qt.NewQSize2(16, 16), qt.NewQSize2(48, 48)
+	defer smallSize.Delete()
+	defer largeSize.Delete()
+	small := icon.Pixmap3(smallSize, 1).ToImage()
 	if small.PixelColor(0, 0).Alpha() != 0 || small.PixelColor(0, 4).Red() != 253 {
 		t.Fatal("publisher logo was stretched or lost its native small frame")
 	}
-	if large := icon.Pixmap2(48, 48); large.Width() != 48 || large.Height() != 48 {
+	if large := icon.Pixmap3(largeSize, 1); large.Width() != 48 || large.Height() != 48 {
 		t.Fatal("missing full-size timeline icon")
 	}
 }

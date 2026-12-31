@@ -134,14 +134,19 @@ func checkReadingHistory(t *testing.T) {
 	if bar.Value() != 341 {
 		t.Fatalf("reader position after restart: %d", bar.Value())
 	}
-	maxBefore := bar.Maximum()
+	// Qt can still report an estimated scrollbar maximum for a long story.
+	// Compare the visible offset against the laid-out document on each visit.
+	scrollable := func() float64 {
+		return restored.view.Document().Size().Height() - float64(restored.view.Viewport().Height())
+	}
+	maxBefore := scrollable()
 	restored.selectRow(1)
 	if bar.Value() != 212 {
 		t.Fatalf("second position after restart: %d", bar.Value())
 	}
 	restored.zoom(1)
 	restored.back.Trigger()
-	want := 341 * bar.Maximum() / maxBefore
+	want := int(341 * scrollable() / maxBefore)
 	if bar.Value() < want-1 || bar.Value() > want+1 {
 		t.Fatalf("reflow position %d, want about %d", bar.Value(), want)
 	}

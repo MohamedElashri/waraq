@@ -205,7 +205,9 @@ func checkFeedIcons(t *testing.T) {
 				t.Fatal("sidebar icon differs from timeline")
 			}
 		}
-		pixel := func(id string) *qt.QColor { return s.feedIcons[id].Pixmap2(16, 16).ToImage().PixelColor(0, 0) }
+		size := qt.NewQSize2(16, 16)
+		defer size.Delete()
+		pixel := func(id string) *qt.QColor { return s.feedIcons[id].Pixmap3(size, 1).ToImage().PixelColor(0, 0) }
 		if pixel("a").Red() != 253 || pixel("b").Green() != 253 || pixel("c").Red() != 253 || requests.Load() != 3 {
 			t.Fatalf("incorrect feed identity or download count %d", requests.Load())
 		}

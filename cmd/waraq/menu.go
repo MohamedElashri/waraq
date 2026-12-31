@@ -212,6 +212,7 @@ func (s *shell) articleCommands() {
 	s.articleMenu.AddAction(s.findOpen)
 	s.articleMenu.AddSeparator()
 	s.articleMenu.AddAction(s.full.toggle)
+	s.articleMenu.AddAction(s.full.prepare)
 	s.articleMenu.AddAction(s.full.prefer)
 	s.articleMenu.AddSeparator()
 	s.articleMenu.AddAction(s.pictures.load)

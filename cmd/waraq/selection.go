@@ -39,6 +39,7 @@ func (s *shell) selectionCommands() {
 	b.unreadAction = action("Mark Unread", func() { s.setSelected(freshrss.Read, false) })
 	b.star = action("Star", func() { s.setSelected(freshrss.Starred, true) })
 	b.unstar = action("Unstar", func() { s.setSelected(freshrss.Starred, false) })
+	b.menu.AddAction(s.full.prepare)
 	b.menu.AddSeparator()
 	b.selectAll = action("Select All Articles", func() {
 		s.focusAction.SetChecked(false)

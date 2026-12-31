@@ -8,6 +8,7 @@ import (
 
 	"waraq/internal/publicweb"
 	"waraq/internal/reader"
+	"waraq/internal/store"
 )
 
 const readerLoading = "Loading Reader View... Press Ctrl+Shift+R to stop."
@@ -15,6 +16,8 @@ const readerTip = "Reader View (Ctrl+Shift+R). Loading the page shares your IP a
 
 type readerControls struct {
 	toggle, prefer *qt.QAction
+	prepare        *qt.QAction
+	batch          *offlineBatch
 	fetch          func(context.Context, string) ([]byte, error)
 	page           readerPage
 }
@@ -48,7 +51,9 @@ func (s *shell) setupReader(action *qt.QAction) {
 	prefer := qt.NewQAction5("Prefer Reader View for This Feed", s.QObject)
 	prefer.SetCheckable(true)
 	prefer.OnTriggered(s.toggleReaderFeed)
-	s.full = readerControls{toggle: action, prefer: prefer, fetch: publicweb.FetchHTML}
+	prepare := qt.NewQAction5("Prepare for Offline Reading...", s.QObject)
+	prepare.OnTriggered(s.prepareOffline)
+	s.full = readerControls{toggle: action, prefer: prefer, fetch: publicweb.FetchHTML, prepare: prepare}
 }
 
 func (s *shell) readerActions() {
@@ -60,6 +65,7 @@ func (s *shell) readerActions() {
 	cached := a != nil && a.readerHTML != ""
 	eligible := a != nil && publicweb.AllowedURL(a.original)
 	online := c != nil && c.canLoadRemote()
+	u.prepare.SetEnabled(online && u.batch == nil && (len(s.bulk.selected) > 1 || eligible && !cached))
 	u.toggle.SetEnabled(cached || eligible && online)
 	u.toggle.SetChecked(p.on || p.cancel != nil)
 	label, tip := "Reader View", readerTip
@@ -94,8 +100,7 @@ func (s *shell) readerActions() {
 	u.toggle.SetToolTip(tip)
 }
 
-// Preview and reflow may use cached text. Only selectRow and the manual
-// action can start a page request.
+// Preview and reflow use cached text and never start a page request.
 func (s *shell) prepareReader() {
 	p, a := &s.full.page, s.current
 	if a == nil || p.id != a.id || p.original != a.original || p.feed != a.feedID {
@@ -147,18 +152,7 @@ func (s *shell) toggleReader() {
 	s.StatusBar().ShowMessage(readerLoading)
 	db, account, id, original, fetch := s.db, c.account, a.id, a.original, s.full.fetch
 	background(ctx, func(ctx context.Context) (reader.Content, error) {
-		data, err := fetch(ctx, original)
-		if err != nil {
-			return reader.Content{}, err
-		}
-		if err = ctx.Err(); err != nil {
-			return reader.Content{}, err
-		}
-		content, err := reader.Extract(data, original)
-		if err != nil {
-			return reader.Content{}, err
-		}
-		return content, db.SaveReader(ctx, account, id, original, content.HTML, content.Text)
+		return extractPage(ctx, db, account, id, original, fetch)
 	}, func(content reader.Content, err error) {
 		p.stop()
 		if err != nil {
@@ -206,4 +200,19 @@ func (s *shell) toggleReaderFeed() {
 	} else {
 		apply()
 	}
+}
+
+func extractPage(ctx context.Context, db *store.DB, account int64, id, original string, fetch func(context.Context, string) ([]byte, error)) (reader.Content, error) {
+	data, err := fetch(ctx, original)
+	if err != nil {
+		return reader.Content{}, err
+	}
+	if err = ctx.Err(); err != nil {
+		return reader.Content{}, err
+	}
+	content, err := reader.Extract(data, original)
+	if err != nil {
+		return reader.Content{}, err
+	}
+	return content, db.SaveReader(ctx, account, id, original, content.HTML, content.Text)
 }

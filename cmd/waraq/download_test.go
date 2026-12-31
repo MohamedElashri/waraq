@@ -167,3 +167,65 @@ func TestDownloadRejectsNoProgress(t *testing.T) {
 		}
 	}
 }
+
+func checkReconnectFlags(t *testing.T) {
+	const head = "tag:google.com,2005:reader/item/0000000000000001"
+	const old = "tag:google.com,2005:reader/item/0000000000000002"
+	db, err := store.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestLibrary(t, db)
+	lib, err := db.Import(t.Context(), "https://example.invalid/api/greader.php", "reader", nil, []store.Article{
+		{ID: head, Title: "Latest", Published: 2}, {ID: old, Title: "Older", Published: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib.View.FullHistoryHead = head
+	lib.View.Article = old
+	if err = db.SaveView(lib.ID, lib.View, false); err != nil {
+		t.Fatal(err)
+	}
+	s := newShell(nil, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.db = db
+	s.transport = testTransport(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/api/greader.php/") {
+		case "accounts/ClientLogin":
+			writeResponse(t, w, "Auth=fixture")
+		case "reader/api/0/token":
+			writeResponse(t, w, "fixture")
+		case "reader/api/0/subscription/list":
+			writeResponse(t, w, `{"subscriptions":[]}`)
+		case "reader/api/0/stream/contents/reading-list":
+			writeResponse(t, w, fmt.Sprintf(`{"items":[{"id":%q,"published":2,"title":"Latest","categories":[]}],"continuation":"older"}`, head))
+		case "reader/api/0/stream/items/ids":
+			if r.URL.Query().Get("s") == freshrss.Starred {
+				writeResponse(t, w, `{"itemRefs":[{"id":"2"}]}`)
+			} else {
+				writeResponse(t, w, `{"itemRefs":[{"id":"1"},{"id":"2"}]}`)
+			}
+		case "reader/api/0/stream/items/contents":
+			writeResponse(t, w, fmt.Sprintf(`{"items":[{"id":%q,"published":1,"title":"Older","categories":[%q]}]}`, old, freshrss.Starred))
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	})
+	s.showLibrary(lib)
+	s.read.Click()
+	deadline := s.session.pending[0].UploadAt
+	s.refresh.Click()
+	s.signIn.password.SetText("fixture")
+	s.signIn.submit.Click()
+	waitForGUI(t, func() bool {
+		c := s.session
+		return c.client != nil && !c.busy && c.download == nil && c.syncing == nil
+	})
+	saved, err := db.Restore(t.Context())
+	if err != nil || s.session.syncFailure != nil || s.current.id != old || !s.current.read || !s.current.starred || len(saved.Pending) != 1 || saved.Pending[0].UploadAt != deadline || !saved.Articles[1].Starred || !saved.Articles[1].Read {
+		t.Fatal("reconnect failed to merge the remote star with a delayed local read")
+	}
+	s.Close()
+}

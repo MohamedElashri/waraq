@@ -71,6 +71,10 @@ func checkConnection(t *testing.T) {
 				}
 				writeResponse(t, w, `{"items":[{"id":"1","title":"Duplicate"},{"id":"2","title":"Sky","origin":{"streamId":"feed/1"}}]}`)
 			}
+		case "reader/api/0/stream/items/ids":
+			writeResponse(t, w, `{"itemRefs":[]}`)
+		case "reader/api/0/stream/items/contents":
+			writeResponse(t, w, `{"items":[]}`)
 		case "reader/api/0/edit-tag":
 			edits <- r.FormValue("i") + ":" + r.FormValue("a") + ":" + r.FormValue("r")
 			switch len(edits) {
@@ -233,7 +237,7 @@ func checkConnection(t *testing.T) {
 		t.Fatalf("reconnect dialog default sign-in=%t password focus=%t", d.submit.IsDefault(), d.password.HasFocus())
 	}
 	d.saved.Click()
-	wait(func() bool { return s.session.client != nil && !s.session.busy })
+	wait(func() bool { return s.session.client != nil && !s.session.busy && s.session.syncing == nil })
 	if !s.uploadTimer.IsActive() || len(uploaded) != 0 || s.session.pending[0].UploadAt != deadline {
 		t.Fatal("reconnect changed the upload deadline")
 	}
@@ -264,7 +268,7 @@ func checkConnection(t *testing.T) {
 	d.password.SetText("fixture")
 	d.remember.SetChecked(true)
 	d.submit.Click()
-	wait(func() bool { return s.session != nil })
+	wait(func() bool { return s.session != nil && s.session.syncing == nil })
 	if len(s.items) != 2 {
 		t.Fatal("same-account sign-in did not restore the hidden cache")
 	}

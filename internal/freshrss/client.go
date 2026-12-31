@@ -86,7 +86,7 @@ func Login(ctx context.Context, transport http.RoundTripper, endpoint, user, pas
 }
 
 type Subscription struct {
-	ID, Title, Folder, IconURL string
+	ID, Title, Folder, IconURL, WebsiteURL string
 }
 
 func (c *Client) Subscriptions(ctx context.Context) ([]Subscription, error) {
@@ -98,6 +98,7 @@ func (c *Client) Subscriptions(ctx context.Context) ([]Subscription, error) {
 		Subscriptions []struct {
 			ID, Title  string
 			IconURL    any
+			HTMLURL    any `json:"htmlUrl"`
 			Categories []struct{ Label string }
 		}
 	}
@@ -109,9 +110,10 @@ func (c *Client) Subscriptions(ctx context.Context) ([]Subscription, error) {
 		if entry.ID == "" {
 			return nil, errors.New("missing FreshRSS feed ID")
 		}
-		// Optional icon metadata must not prevent a subscription refresh.
+		// Optional metadata must not prevent a subscription refresh.
 		icon, _ := entry.IconURL.(string)
-		sub := Subscription{ID: entry.ID, Title: entry.Title, IconURL: c.iconURL(icon)}
+		website, _ := entry.HTMLURL.(string)
+		sub := Subscription{ID: entry.ID, Title: entry.Title, IconURL: c.iconURL(icon), WebsiteURL: website}
 		// FreshRSS assigns each feed to a single folder.
 		if len(entry.Categories) > 0 {
 			sub.Folder = entry.Categories[0].Label

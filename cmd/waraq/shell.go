@@ -99,6 +99,7 @@ type shell struct {
 type article struct {
 	id, name, feedID, feed, folder string
 	html, text, original, author   string
+	websiteURL                     string
 	readerHTML, readerText         string
 	positions                      store.Positions
 	published                      time.Time
@@ -677,7 +678,9 @@ func (s *shell) load(items []article) {
 			if previous.original != a.original && s.full.page.on {
 				// A stale Reader View must not override the saved feed offset.
 				s.render()
-			} else if previous.feedID != a.feedID || previous.original != a.original || previous.html != a.html || previous.name != a.name || previous.feed != a.feed || previous.author != a.author || !previous.published.Equal(a.published) {
+			} else if previous.feedID != a.feedID || previous.original != a.original || previous.html != a.html ||
+				previous.name != a.name || previous.feed != a.feed || previous.websiteURL != a.websiteURL ||
+				previous.author != a.author || !previous.published.Equal(a.published) {
 				s.rerender()
 			}
 		}

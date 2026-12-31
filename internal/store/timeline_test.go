@@ -10,7 +10,7 @@ import (
 	"waraq/internal/freshrss"
 )
 
-func TestTimelineMigrationAndIcons(t *testing.T) {
+func TestTimelineMigrationAndFeedMetadata(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "library.db")
 	old, err := sql.Open("sqlite3", path)
@@ -33,6 +33,7 @@ func TestTimelineMigrationAndIcons(t *testing.T) {
 	}
 
 	subs[0].IconURL = endpoint + "/f.php?h=a"
+	subs[0].WebsiteURL = "https://space.example/observatory"
 	subs = append(subs, freshrss.Subscription{ID: "second", Title: "Space", IconURL: endpoint + "/f.php?h=b"})
 	_, err = db.Refresh(ctx, legacy.ID, subs, nil)
 	check(t, err)
@@ -41,13 +42,14 @@ func TestTimelineMigrationAndIcons(t *testing.T) {
 	got, err := db.Restore(ctx)
 	check(t, err)
 	if !slices.Equal(got.Subscriptions, subs) {
-		t.Fatalf("icon metadata after restart: %+v", got.Subscriptions)
+		t.Fatalf("feed metadata after restart: %+v", got.Subscriptions)
 	}
 	subs[0].IconURL = ""
+	subs[0].WebsiteURL = ""
 	got, err = db.Refresh(ctx, legacy.ID, subs[:1], nil)
 	check(t, err)
 	if !slices.Equal(got.Subscriptions, subs[:1]) {
-		t.Fatal("refresh kept stale icon metadata")
+		t.Fatal("refresh kept stale feed metadata")
 	}
 }
 

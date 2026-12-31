@@ -143,6 +143,48 @@ func TestArticleBylineAndIcon(t *testing.T) {
 	}
 }
 
+func TestArticleHeaderLinks(t *testing.T) {
+	const title = "Winter & Spring"
+	const original = "https://articles.example:8443/winter?part=1&lang=en#top"
+	const titleLink = `<h1><a href="https://articles.example:8443/winter?part=1&amp;lang=en#top">Winter &amp; Spring</a></h1>`
+	for _, tc := range []struct {
+		name, body, website, article, want string
+	}{
+		{
+			name:    "use canonical links for existing headings",
+			body:    `<h1><a href="https://other.example/"><em>Paper</em></a></h1><h1 dir="ltr"><a href="https://other.example/story">Winter &amp; Spring</a></h1><p>Body</p>`,
+			website: "https://paper.example/news?edition=2&lang=en",
+			article: original,
+			want: `<p class="publisher"><a href="https://paper.example/news?edition=2&amp;lang=en"><em>Paper</em></a></p><hr>` +
+				`<h1 dir="ltr"><a href="https://articles.example:8443/winter?part=1&amp;lang=en#top">Winter &amp; Spring</a></h1><p>Body</p>`,
+		},
+		{
+			name:    "use the article origin when the cached feed has no website",
+			article: original,
+			want:    `<p class="publisher"><a href="https://articles.example:8443">Paper</a></p><hr>` + titleLink,
+		},
+		{
+			name:    "link the website even if the article URL is unavailable",
+			website: "http://paper.example/edition",
+			article: "file:///tmp/article",
+			want:    `<p class="publisher"><a href="http://paper.example/edition">Paper</a></p><hr><h1>Winter &amp; Spring</h1>`,
+		},
+		{
+			name:    "keep both labels plain for invalid URLs",
+			website: "javascript:alert(1)",
+			article: "https://user@articles.example/winter",
+			want:    `<p class="publisher">Paper</p><hr><h1>Winter &amp; Spring</h1>`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := RenderArticle(tc.body, Header{Feed: "Paper", Title: title, WebsiteURL: tc.website, ArticleURL: tc.article}, nil)
+			if err != nil || got != tc.want {
+				t.Fatalf("article header = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestLocalImages(t *testing.T) {
 	const input = `<a href="https://example.org/">Before<img src="photo.png" onload="bad()" alt="&lt;title&gt;">After</a><a href="waraq-image:0">Fake</a><img src="missing" alt="Blocked">`
 	got, err := RenderArticle(input, Header{}, func(src string) (int, int, int) {

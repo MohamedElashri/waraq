@@ -78,13 +78,74 @@ func checkUpdates(t *testing.T) {
 	if calls.Load() != 2 || opened != update.Releases+"/tag/v0.2.0" {
 		t.Fatal("manual release check did not open the selected release")
 	}
-	s.showUpdate(update.Release{Version: version}, true)
+	qt.QCoreApplication_ProcessEvents()
+	s.showUpdate(update.Release{Version: version}, false)
+	if qt.QApplication_ActiveModalWidget() != nil {
+		t.Fatal("an automatic check interrupted reading when already current")
+	}
+	u.transport = testTransport(func(w http.ResponseWriter, _ *http.Request) {
+		writeResponse(t, w, `{"tag_name":"v0.1.0"}`)
+	})
+	u.check.Trigger()
+	if u.check.IsEnabled() || s.StatusBar().CurrentMessage() != checkingUpdates {
+		t.Fatal("manual check did not show progress")
+	}
+	wait()
 	if !strings.Contains(s.StatusBar().CurrentMessage(), "up to date") {
 		t.Fatal("no feedback for current version")
 	}
 	qt.QCoreApplication_ProcessEvents()
 	if !s.StatusBar().IsVisible() || s.status.IsVisible() {
 		t.Fatal("update result should be visible without the account label")
+	}
+	s.StatusBar().ClearMessage()
+	box = dialog()
+	if !strings.Contains(box.Text(), version+" is up to date") || box.Icon() != qt.QMessageBox__Information {
+		t.Fatal("current version result should remain visible after the footer clears")
+	}
+	box.Close()
+	u.transport = testTransport(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	u.check.Trigger()
+	wait()
+	box = dialog()
+	if box.Icon() != qt.QMessageBox__Warning || !strings.Contains(box.Text(), "Could not check") {
+		t.Fatal("failed manual check did not show a warning")
+	}
+	box.Close()
+	u.installed = "0.2.0"
+	s.showUpdate(update.Release{Version: u.installed}, true)
+	box = dialog()
+	if !strings.Contains(box.Text(), u.installed) || !strings.Contains(box.InformativeText(), "Restart") {
+		t.Fatal("installed updates must explain how to start the new version")
+	}
+	box.Close()
+
+	opened = ""
+	for _, action := range s.menu.Actions() {
+		if action.Text() == "About Waraq" {
+			action.Trigger()
+			break
+		}
+	}
+	w := qt.QApplication_ActiveModalWidget()
+	if w == nil || w.WindowTitle() != "About Waraq" || opened != "" {
+		t.Fatal("About must open locally from the application menu")
+	}
+	box = qt.UnsafeNewQMessageBox(w.UnsafePointer())
+	if !strings.Contains(box.Text(), version) || !strings.Contains(box.InformativeText(), "GPL-3.0-or-later") ||
+		box.IconPixmap().IsNull() || box.DefaultButton().Text() != "Close" {
+		t.Fatal("missing About version, license, icon or default Close action")
+	}
+	for _, button := range box.Buttons() {
+		if button.Text() == "Report a Bug" {
+			button.Click()
+			break
+		}
+	}
+	if opened != "https://github.com/MohamedElashri/waraq/issues" {
+		t.Fatal("About did not open the issue tracker on request")
 	}
 	s.Close()
 }

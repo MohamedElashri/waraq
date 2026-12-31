@@ -111,6 +111,10 @@ type filter struct {
 	match func(*article) bool
 }
 
+func (f filter) isSubscription() bool {
+	return strings.HasPrefix(f.key, "folder:") || strings.HasPrefix(f.key, "feed:")
+}
+
 func newShell(items []article, open func(*qt.QUrl) bool) *shell {
 	s := &shell{QMainWindow: qt.NewQMainWindow2(), splitter: qt.NewQSplitter2(), day: time.Now(), items: items, appearance: defaultAppearance(), timeline: defaultTimeline()}
 	s.SetWindowTitle("Waraq")
@@ -268,9 +272,10 @@ func (s *shell) sidebar() {
 			}
 		}
 		if node != nil && node.Type() >= filterType {
+			only := s.filters[s.active].key == "unread" || s.unreadOnly.IsChecked()
 			s.advanced = store.SearchFilter{}
 			s.active = node.Type() - filterType
-			s.unreadOnly.SetChecked(false)
+			s.unreadOnly.SetChecked(only && s.filters[s.active].isSubscription())
 			s.filterFeeds()
 			s.update(false)
 		}
@@ -512,12 +517,9 @@ func (s *shell) articleList() {
 	s.total.SetSizePolicy2(qt.QSizePolicy__Ignored, qt.QSizePolicy__Preferred)
 	caption.AddWidget(s.total.QWidget)
 	line.AddLayout2(caption.QLayout, 1)
-	s.unreadOnly = tool("Unread", "Show only unread articles in this view", s.symbol("view-filter"))
+	s.unreadOnly = tool("Unread only", "Show only unread articles in this view", s.symbol("view-filter"))
 	s.unreadOnly.SetAccessibleName("Unread only")
 	s.unreadOnly.SetCheckable(true)
-	if !s.unreadOnly.Icon().IsNull() {
-		s.unreadOnly.SetToolButtonStyle(qt.ToolButtonIconOnly)
-	}
 	s.unreadOnly.OnClicked(func() {
 		s.advanced.ReadOnly = false
 		s.update(false)

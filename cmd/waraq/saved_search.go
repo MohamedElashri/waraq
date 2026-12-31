@@ -42,7 +42,8 @@ func (s *shell) applySearch(v store.SavedSearch) {
 	s.search.BlockSignals(true)
 	s.search.SetText(v.Query)
 	s.search.BlockSignals(false)
-	s.goToScope(v.Scope)
+	s.selectScope(v.Scope)
+	s.showScope()
 }
 
 func (s *shell) removeSearch(i int) {

@@ -19,8 +19,16 @@ func (s *shell) navigationCommands(bind func(string, func()) *qt.QAction) {
 }
 
 func (s *shell) goToScope(key string) {
-	s.focusAction.SetChecked(false)
+	fromUnread := s.filters[s.active].key == "unread"
 	s.selectScope(key)
+	if fromUnread && s.filters[s.active].isSubscription() {
+		s.unreadOnly.SetChecked(true)
+	}
+	s.showScope()
+}
+
+func (s *shell) showScope() {
+	s.focusAction.SetChecked(false)
 	s.update(false)
 	s.filterFeeds()
 	s.tree.ScrollToItem(s.filters[s.active].node)

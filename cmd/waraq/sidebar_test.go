@@ -1,9 +1,12 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
 	qt "github.com/mappu/miqt/qt6"
+
+	"waraq/internal/store"
 )
 
 func TestFeedInitials(t *testing.T) {
@@ -19,6 +22,7 @@ func TestFeedInitials(t *testing.T) {
 
 func checkSidebar(t *testing.T) {
 	checkSmartFeeds(t)
+	checkSubscriptionUnreadFilter(t)
 	s := newShell([]article{{id: "a", feed: "Field Notes", folder: "Outdoors"}}, func(*qt.QUrl) bool { return false })
 	defer s.Delete()
 	s.Show()
@@ -91,4 +95,54 @@ func checkSidebar(t *testing.T) {
 		t.Fatal("keyboard focus did not restore the system selection color")
 	}
 	s.Close()
+}
+
+func checkSubscriptionUnreadFilter(t *testing.T) {
+	s := newShell(demoLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	const folder, feed = "folder:Outdoors", "feed:Field Notes"
+	selectSidebar := func(key string) {
+		t.Helper()
+		for _, f := range s.filters {
+			if f.key == key {
+				s.tree.SetCurrentItem(f.node)
+				return
+			}
+		}
+		t.Fatalf("missing sidebar item %q", key)
+	}
+	check := func(unread bool, ids ...string) {
+		t.Helper()
+		var visible []string
+		for i, a := range s.items {
+			if !s.list.Item(i).IsHidden() {
+				visible = append(visible, a.id)
+			}
+		}
+		if !s.unreadOnly.IsVisible() || s.unreadOnly.IsChecked() != unread || !slices.Equal(visible, ids) {
+			t.Fatalf("%s: unread only %t, visible %v; want unread only %t and %v",
+				s.filters[s.active].key, s.unreadOnly.IsChecked(), visible, unread, ids)
+		}
+	}
+
+	selectSidebar(folder)
+	check(false, "lake", "ferry", "pier")
+	s.unreadOnly.Click()
+	check(true, "lake", "ferry")
+	selectSidebar(feed)
+	check(true, "lake")
+	s.unreadOnly.Click()
+	check(false, "lake", "pier")
+
+	selectSidebar("unread")
+	selectSidebar(folder)
+	check(true, "lake", "ferry")
+	selectSidebar("unread")
+	s.goToScope(feed)
+	check(true, "lake")
+
+	selectSidebar("unread")
+	s.applySearch(store.SavedSearch{Scope: folder})
+	check(false, "lake", "ferry", "pier")
 }

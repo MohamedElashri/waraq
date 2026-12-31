@@ -14,6 +14,7 @@ import (
 )
 
 func checkReaderView(t *testing.T) {
+	checkOfflinePreparation(t)
 	db, err := store.Open(filepath.Join(t.TempDir(), "library.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -183,6 +184,60 @@ func checkReaderView(t *testing.T) {
 	u.prefer.Trigger()
 	if u.prefer.IsChecked() || restore().ReaderFeeds["notes"] {
 		t.Fatal("preference not revoked")
+	}
+	s.Close()
+}
+
+func checkOfflinePreparation(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestLibrary(t, db)
+	lib, err := db.Import(t.Context(), "https://example.invalid", "reader", nil, []store.Article{
+		{ID: "a", Published: 3, URL: "https://example.org/a"}, {ID: "b", Published: 2, URL: "https://example.org/b"}, {ID: "c", Published: 1, URL: "http://example.org/c"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Activate(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	s := newShell(nil, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	var calls atomic.Int32
+	s.full.fetch = func(_ context.Context, url string) ([]byte, error) {
+		calls.Add(1)
+		if strings.HasSuffix(url, "b") {
+			return nil, context.DeadlineExceeded
+		}
+		return []byte("<article>" + strings.Repeat("<p>Offline preparation saves the text so we can enjoy this article again without a connection.</p>", 25) + "</article>"), nil
+	}
+	s.db = db
+	s.showLibrary(lib)
+	if s.full.prepare.IsEnabled() {
+		t.Fatal("offline requests enabled")
+	}
+	s.session.client = &freshrss.Client{}
+	s.runNext()
+	s.list.SelectAll()
+	s.full.prepare.Trigger()
+	qt.QCoreApplication_ProcessEvents()
+	box := qt.QApplication_ActiveModalWidget()
+	if box == nil || calls.Load() != 0 {
+		t.Fatal("missing permission")
+	}
+	box.Close()
+	qt.QCoreApplication_ProcessEvents()
+	targets := s.offlineTargets()
+	if len(targets) != 2 || calls.Load() != 0 {
+		t.Fatal("canceled confirmation or URL filtering failed")
+	}
+	s.startPreparation(targets)
+	waitForGUI(t, func() bool { return s.full.batch == nil })
+	saved, err := db.Restore(t.Context())
+	if err != nil || calls.Load() != 2 || saved.Articles[0].ReaderText == "" || saved.Articles[1].ReaderText != "" || len(s.offlineTargets()) != 1 || s.current.read || s.full.page.on {
+		t.Fatal("offline batch changed the preview or lost partial success")
 	}
 	s.Close()
 }

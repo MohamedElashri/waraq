@@ -79,6 +79,9 @@ partially read articles. Both lists are local to this device.
 | Load images for this article (blocked by default) | **Ctrl+I** |
 | Show keyboard shortcuts | **F1** |
 
+Select articles and choose **Prepare for Offline Reading** to download text
+from their publishers without loading images.
+
 Use **Account > Manage Feeds** to subscribe, rename, move or unsubscribe.
 These changes apply to FreshRSS immediately.
 

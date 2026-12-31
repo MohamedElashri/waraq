@@ -186,6 +186,7 @@ func (s *shell) stopExpiredRequests(err error) {
 		return
 	}
 	s.cancelFeedIcons()
+	s.stopPreparation()
 	s.full.page.stop()
 	s.readerActions()
 	p := &s.pictures.page
@@ -196,6 +197,7 @@ func (s *shell) stopExpiredRequests(err error) {
 }
 
 func (s *shell) cancelRequests() {
+	s.stopPreparation()
 	s.stopSearch()
 	s.stopReconnect()
 	s.uploadTimer.Stop()

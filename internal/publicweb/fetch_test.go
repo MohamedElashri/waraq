@@ -68,7 +68,7 @@ func TestAnonymousRequests(t *testing.T) {
 		r      resource
 		accept string
 	}{
-		{picture, "image/png, image/jpeg, image/gif"},
+		{picture, "image/png, image/jpeg, image/gif, image/webp"},
 		{page, "text/html, application/xhtml+xml"},
 	} {
 		transport := fixture(func(req *http.Request) (*http.Response, error) {
@@ -111,6 +111,7 @@ func TestImageResponse(t *testing.T) {
 		{"image/png", 200, -1, MaxImageBytes, true},
 		{"image/jpeg; charset=binary", 200, 8, 8, true},
 		{"image/gif", 200, -1, 7, true},
+		{"image/webp", 200, -1, 8, true},
 		{"image/png", 302, -1, 8, false},
 		{"image/png", 404, -1, 8, false},
 		{"image/svg+xml", 200, -1, 8, false},

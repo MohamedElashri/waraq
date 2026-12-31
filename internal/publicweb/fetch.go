@@ -109,7 +109,7 @@ type resource struct {
 }
 
 var (
-	picture = resource{MaxImageBytes, []string{"image/png", "image/jpeg", "image/gif"}}
+	picture = resource{MaxImageBytes, []string{"image/png", "image/jpeg", "image/gif", "image/webp"}}
 	page    = resource{MaxHTMLBytes, []string{"text/html", "application/xhtml+xml"}}
 )
 

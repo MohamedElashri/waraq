@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CGO_ENABLED: '1'
+      CGO_CXXFLAGS: -O0 -g0
+      GOFLAGS: -p=2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config qt6-base-dev \
+            qt6-qpa-plugins desktop-file-utils dpkg-dev fonts-dejavu-core shellcheck librsvg2-bin
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 -o lint.tar.gz \
+            https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz
+          echo '9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758  lint.tar.gz' | sha256sum --check
+          tar -xzf lint.tar.gz golangci-lint-2.16.0-linux-amd64/golangci-lint
+          echo "$RUNNER_TEMP/golangci-lint-2.16.0-linux-amd64" >> "$GITHUB_PATH"
+
+      - name: Verify modules and run checks
+        run: |
+          go mod download
+          go mod verify
+          go mod tidy -diff
+          # Keep the embedded and installed PNG fallback in sync with the SVG.
+          go generate ./cmd/waraq
+          shellcheck packaging/build.sh packaging/test-install.sh internal/update/install.sh
+          make check
+
+      - name: Build and verify packages
+        run: |
+          VERSION=0.0.0
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            VERSION=${GITHUB_REF_NAME#v}
+          fi
+          export VERSION
+          SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+          export SOURCE_DATE_EPOCH
+          bash packaging/build.sh
+          sh packaging/test-install.sh dist
+          sudo apt-get install -y "./dist/waraq_${VERSION}_amd64.deb"
+          test "$(/usr/bin/waraq --version)" = "Waraq $VERSION"
+
+      # The installer downloads from a public release, which staging builds lack.
+      - name: Prepare staging packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir staging
+          cp dist/waraq_*_amd64.deb dist/waraq-*-linux-amd64.tar.gz staging/
+          cd staging
+          sha256sum -- *.deb *.tar.gz > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+      - name: Upload staging packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: waraq-staging-linux-amd64-${{ github.sha }}
+          path: staging/
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload verified packages for the release workflow
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: waraq-linux-amd64
+          path: |
+            dist/waraq_*_amd64.deb
+            dist/waraq-*-linux-amd64.tar.gz
+            dist/install.sh
+            dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0

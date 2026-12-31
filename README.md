@@ -8,7 +8,7 @@
   <a href="https://ko-fi.com/melashri"><img src="https://img.shields.io/badge/Ko--fi-Leave%20a%20tip-913F51?style=for-the-badge&amp;logo=ko-fi&amp;logoColor=white" alt="Leave a tip on Ko-fi"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/MohamedElashri/waraq/actions/workflows/release.yml?query=branch%3Amain"><img src="https://github.com/MohamedElashri/waraq/actions/workflows/release.yml/badge.svg?branch=main" alt="CI on main"></a>
+  <a href="https://github.com/MohamedElashri/waraq/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/MohamedElashri/waraq/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-196f55" alt="GPL-3.0-or-later license"></a>
 </p>
 <p align="center">
@@ -88,3 +88,7 @@ make build
 ```
 
 Use `make check` with golangci-lint v2 to run the tests. Use `make package` with dpkg-dev to build local packages.
+
+[CI on main](https://github.com/MohamedElashri/waraq/actions/workflows/ci.yml?query=branch%3Amain)
+provides staging packages and checksums for testing. Pushing a `vX.Y.Z` tag
+creates a draft release for manual publication.

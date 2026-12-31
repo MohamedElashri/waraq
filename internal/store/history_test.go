@@ -88,3 +88,25 @@ func TestInvalidHistory(t *testing.T) {
 		t.Fatal("invalid retention setting must not prune history")
 	}
 }
+
+func TestReadLaterRetention(t *testing.T) {
+	ctx := t.Context()
+	db := openTestDB(t, filepath.Join(t.TempDir(), "library.db"))
+	rows := []Article{{ID: "old", Published: 1, Read: true}, {ID: "new", Published: 2, Read: true}}
+	lib, err := db.Import(ctx, endpoint, "alice", nil, rows)
+	check(t, err)
+	check(t, db.Activate(lib.ID))
+	check(t, db.SetReadLater(lib.ID, "old", true))
+	check(t, db.SetHistoryLimit(ctx, HistoryLimit{Count: 1}))
+	got, err := db.Refresh(ctx, lib.ID, nil, rows)
+	check(t, err)
+	if len(got.Articles) != 2 || !got.Articles[1].Later || got.Articles[1].Starred || len(got.Pending) != 0 {
+		t.Fatal("read later was lost or synced")
+	}
+	check(t, db.SetReadLater(lib.ID, "old", false))
+	got, err = db.Restore(ctx)
+	check(t, err)
+	if len(got.Articles) != 1 || got.Articles[0].ID != "new" {
+		t.Fatal("retention did not resume")
+	}
+}

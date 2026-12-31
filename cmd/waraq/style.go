@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"hash/crc32"
 	"runtime"
 	"strings"
@@ -263,6 +264,9 @@ func (s *shell) styleRows() {
 		when := a.published.Local().Format("2 Jan")
 		if sameDay(a.published, s.day) {
 			when = a.published.Local().Format("15:04")
+		}
+		if pos, _ := s.progress(a); pos.Max > 0 {
+			when = fmt.Sprintf("%d%%  %s", min(99, max(1, pos.Scroll*100/pos.Max)), when)
 		}
 		if a.starred {
 			when = "\u2605 " + when

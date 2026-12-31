@@ -66,7 +66,8 @@ Waraq downloads all available articles in the background by default. Choose
 **Article History** at sign-in or under **Menu > Account** to limit read history
 by article count or days. The setting applies to all accounts. Syncing or
 restarting removes older read articles locally. Waraq always keeps unread,
-starred and unsynced articles.
+starred, unsynced and **Read Later** articles. **Continue Reading** shows
+partially read articles. Both lists are local to this device.
 
 | To | Use |
 | --- | --- |

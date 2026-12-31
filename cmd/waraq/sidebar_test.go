@@ -32,6 +32,13 @@ func checkSidebar(t *testing.T) {
 	tree.SetCurrentItem(s.filters[3].node) // Starred
 	next := qt.NewQKeyEvent(qt.QEvent__KeyPress, int(qt.Key_Down), qt.NoModifier)
 	defer next.Delete()
+	for _, key := range []string{"continue", "later"} {
+		qt.QCoreApplication_SendEvent(tree.QObject, next.QEvent)
+		events()
+		if s.filters[s.active].key != key {
+			t.Fatalf("missed %s", key)
+		}
+	}
 	qt.QCoreApplication_SendEvent(tree.QObject, next.QEvent)
 	events()
 	if tree.CurrentItem().Text(0) != "Outdoors" || s.filters[s.active].key != "folder:Outdoors" {

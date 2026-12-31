@@ -87,6 +87,12 @@ func (s *shell) connected(next *session) {
 		if same {
 			lib.View = s.currentView()
 		} else {
+			s.later = map[string]bool{}
+			for _, a := range lib.Articles {
+				if a.Later {
+					s.later[a.ID] = true
+				}
+			}
 			s.autoConnect.SetEnabled(lib.ID != 0)
 			s.autoConnect.SetChecked(lib.View.AutoConnect)
 			s.history = readingHistory{}
@@ -213,6 +219,7 @@ func (s *shell) accountAction() {
 		return
 	}
 	s.cancelRequests()
+	s.later = nil
 	s.session = nil
 	s.pendingStatus()
 	s.autoConnect.SetChecked(false)

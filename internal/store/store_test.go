@@ -50,7 +50,7 @@ func TestMigrationAndPrivacy(t *testing.T) {
 	}
 	var version int
 	check(t, db.db.QueryRow("PRAGMA user_version").Scan(&version))
-	if version != 7 {
+	if version != 8 {
 		t.Fatalf("initial schema version %d", version)
 	}
 	_, err = db.db.Exec("PRAGMA user_version=999")

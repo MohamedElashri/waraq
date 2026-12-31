@@ -14,6 +14,7 @@ import (
 func checkReadingHistory(t *testing.T) {
 	t.Helper()
 	checkVisitScope(t)
+	checkReadingLists(t)
 	db, err := store.Open(filepath.Join(t.TempDir(), "library.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -195,6 +196,29 @@ func checkVisitScope(t *testing.T) {
 	qt.QCoreApplication_ProcessEvents()
 	if !folder.IsExpanded() || s.tree.CurrentItem().Text(0) != "Field Notes" || !s.view.HasFocus() {
 		t.Fatal("Forward should reveal the feed and activate article shortcuts")
+	}
+	s.Close()
+}
+
+func checkReadingLists(t *testing.T) {
+	s := newShell([]article{{id: "first", name: "Long article", read: true, html: strings.Repeat("<p>Long</p>", 80)}, {id: "second", name: "Unread"}}, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	qt.QCoreApplication_ProcessEvents()
+	s.view.VerticalScrollBar().SetValue(133)
+	s.readLater.Trigger()
+	s.goToScope("continue")
+	if s.bulk.matches != 1 || s.current.id != "first" || s.view.VerticalScrollBar().Value() != 133 {
+		t.Fatal("partial read missing")
+	}
+	s.view.VerticalScrollBar().SetValue(s.view.VerticalScrollBar().Maximum())
+	s.goToScope("later")
+	if s.current.id != "first" || s.current.starred || !s.current.read {
+		t.Fatal("local reading list changed flags")
+	}
+	s.goToScope("continue")
+	if s.bulk.matches != 0 {
+		t.Fatal("finished article still listed")
 	}
 	s.Close()
 }

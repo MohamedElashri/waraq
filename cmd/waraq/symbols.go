@@ -108,6 +108,11 @@ func drawSymbol(p *qt.QPainter, name string) {
 		p.DrawEllipse2(3, 3, 18, 18)
 	case "starred", "non-starred":
 		path(12, 2, 15, 9, 22, 10, 17, 15, 18, 22, 12, 18, 6, 22, 7, 15, 2, 10, 9, 9, 12, 2)
+	case "later":
+		path(6, 3, 18, 3, 18, 21, 12, 16, 6, 21, 6, 3)
+	case "continue":
+		p.DrawEllipse2(3, 3, 18, 18)
+		path(12, 6, 12, 12, 16, 14)
 	case "view-readermode":
 		p.DrawRoundedRect2(4, 2, 16, 20, 2, 2)
 		path(8, 7, 16, 7)

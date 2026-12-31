@@ -181,7 +181,7 @@ func (s *DB) load(ctx context.Context, id int64) (lib Library, err error) {
 		return lib, err
 	}
 	rows, err = tx.QueryContext(ctx, `SELECT id,feed_id,feed,title,author,html,body,url,published,is_read,starred,reader_html,reader_text,
-		feed_scroll,feed_max,reader_scroll,reader_max
+		feed_scroll,feed_max,reader_scroll,reader_max,read_later
 		FROM articles WHERE account=? ORDER BY published DESC,id DESC`, id)
 	if err != nil {
 		return lib, err
@@ -190,7 +190,7 @@ func (s *DB) load(ctx context.Context, id int64) (lib Library, err error) {
 		var a Article
 		if err = rows.Scan(&a.ID, &a.FeedID, &a.Feed, &a.Title, &a.Author, &a.HTML, &a.Text, &a.URL,
 			&a.Published, &a.Read, &a.Starred, &a.ReaderHTML, &a.ReaderText,
-			&a.Positions.Feed.Scroll, &a.Positions.Feed.Max, &a.Positions.Reader.Scroll, &a.Positions.Reader.Max); err != nil {
+			&a.Positions.Feed.Scroll, &a.Positions.Feed.Max, &a.Positions.Reader.Scroll, &a.Positions.Reader.Max, &a.Later); err != nil {
 			return lib, err
 		}
 		lib.Articles = append(lib.Articles, a)

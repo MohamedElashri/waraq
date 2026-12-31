@@ -24,16 +24,16 @@ type updateControls struct {
 func (s *shell) setupUpdates(open func(*qt.QUrl) bool) {
 	u := &s.updates
 	u.open = open
-	about := qt.NewQAction5("About Waraq", s.QObject)
-	about.SetMenuRole(qt.QAction__AboutRole)
-	about.SetIcon(s.WindowIcon())
-	about.OnTriggered(func() { s.showAbout(open) })
-	s.menu.AddAction(about)
 	u.check = qt.NewQAction5("Check for Updates...", s.QObject)
 	u.check.SetIcon(qt.QIcon_FromTheme("system-software-update"))
 	u.check.SetToolTip("Check GitHub for a new Waraq release")
 	u.check.OnTriggered(func() { s.checkUpdates(true) })
 	s.menu.AddAction(u.check)
+	about := qt.NewQAction5("About Waraq", s.QObject)
+	about.SetMenuRole(qt.QAction__AboutRole)
+	about.SetIcon(s.WindowIcon())
+	about.OnTriggered(func() { s.showAbout(open) })
+	s.menu.AddAction(about)
 }
 
 const checkingUpdates = "Checking for Waraq updates..."

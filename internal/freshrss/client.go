@@ -272,3 +272,30 @@ func (c *Client) request(ctx context.Context, path string, form url.Values) ([]b
 	}
 	return body, nil
 }
+
+// ChangeSubscription posts one mutation. FreshRSS assigns one folder per
+// subscription. An empty label explicitly moves it to the default folder.
+func (c *Client) ChangeSubscription(ctx context.Context, action string, sub Subscription) error {
+	form := url.Values{"T": {c.token}, "ac": {action}, "s": {sub.ID}}
+	if !strings.HasPrefix(sub.ID, "feed/") || sub.ID == "feed/" {
+		return errors.New("invalid subscription")
+	}
+	switch action {
+	case "subscribe", "edit":
+		if sub.Title != "" {
+			form.Set("t", sub.Title)
+		}
+		form.Set("a", "user/-/label/"+sub.Folder)
+	case "unsubscribe":
+	default:
+		return errors.New("unknown subscription action")
+	}
+	body, err := c.request(ctx, api+"subscription/edit", form)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(body)) != "OK" {
+		return errors.New("FreshRSS did not acknowledge subscription change")
+	}
+	return nil
+}

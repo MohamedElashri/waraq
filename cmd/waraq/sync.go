@@ -110,7 +110,7 @@ func (s *shell) syncNow() {
 
 func (s *shell) startSync(flagsOnly bool) {
 	c := s.session
-	if c == nil || c.client == nil || c.ctx.Err() != nil || c.syncing != nil || errors.Is(c.failure, freshrss.ErrAuth) {
+	if c == nil || c.editing || c.client == nil || c.ctx.Err() != nil || c.syncing != nil || errors.Is(c.failure, freshrss.ErrAuth) {
 		return
 	}
 	// Include pending writes even if their retries complete before the pull.

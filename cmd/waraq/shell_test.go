@@ -510,7 +510,10 @@ func checkFeedNavigation(t *testing.T) {
 	defer s.Delete()
 	s.Show()
 	s.search.SetText("match")
-	s.goToScope("feed:First")
+	s.goFeed.Trigger()
+	if s.filters[s.active].key != "feed:First" || s.current.read {
+		t.Fatal("go to feed opened or lost the article")
+	}
 	s.stepFeed(1)
 	if s.current.id != "c" || s.current.read || s.search.Text() != "match" {
 		t.Fatal("unread feed ignored the query or marked its preview read")

@@ -31,6 +31,7 @@ type session struct {
 	busy                    bool
 	failure                 error
 	syncing                 *refresh
+	editing                 bool
 	syncFailure             error
 }
 
@@ -303,7 +304,7 @@ func (s *shell) runNext() {
 		return
 	}
 	s.syncButton.DefaultAction().SetEnabled(false)
-	if c.busy || c.failure != nil || (c.syncing != nil && c.syncing.saving) {
+	if c.editing || c.busy || c.failure != nil || (c.syncing != nil && c.syncing.saving) {
 		return
 	}
 	if errors.Is(c.syncFailure, freshrss.ErrAuth) {

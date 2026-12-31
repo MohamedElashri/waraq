@@ -91,6 +91,7 @@ type shell struct {
 	positions                      map[string]store.Positions
 	later                          map[string]bool
 	readLater                      *qt.QAction
+	goFeed                         *qt.QAction
 }
 
 type article struct {
@@ -889,6 +890,7 @@ func (s *shell) updateActions() {
 	a := s.current
 	s.preview.SetVisible(a != nil && !a.read && s.currentVisit() == nil && len(s.bulk.selected) < 2)
 	s.preview.DefaultAction().SetEnabled(!s.bulk.saving && a != nil && len(s.bulk.selected) < 2)
+	s.goFeed.SetEnabled(s.sourceKey() != "")
 	s.readLater.SetEnabled(a != nil && len(s.bulk.selected) < 2)
 	s.readLater.SetChecked(a != nil && s.later[a.id])
 	s.focusAction.SetEnabled(a != nil)

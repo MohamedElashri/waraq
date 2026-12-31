@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	qt "github.com/mappu/miqt/qt6"
 
@@ -10,6 +11,10 @@ import (
 
 type bulkControls struct {
 	undoTimer                                            *qt.QTimer
+	initial                                              map[string]bool
+	unreadRows                                           []int
+	ranges                                               []*qt.QAction
+	includeNew                                           *qt.QAction
 	menu                                                 *qt.QMenu
 	read, unreadAction, star, unstar, selectAll, markAll *qt.QAction
 	undo                                                 *qt.QToolButton
@@ -44,10 +49,18 @@ func (s *shell) selectionCommands() {
 	b.selectAll.SetShortcutContext(qt.WidgetShortcut)
 	s.list.AddAction(b.selectAll)
 	b.markAll = action("Mark All Read", s.markAllRead)
-	b.markAll.SetToolTip("Mark all unread articles in the current results as read")
+	b.markAll.SetToolTip("Mark unread articles present when you entered this view")
+	b.includeNew = action("Mark All Including New Arrivals", func() { s.markRange(includeArrivals) })
+	for _, kind := range []readRange{above, below, dayOld, weekOld, monthOld} {
+		b.ranges = append(b.ranges, action("", func() { s.markRange(kind) }))
+	}
+	s.articleMenu.AddSeparator()
+	s.articleMenu.AddActions(b.ranges[:2])
 	s.timelineMenu.AddSeparator()
 	s.timelineMenu.AddAction(b.selectAll)
 	s.timelineMenu.AddAction(b.markAll)
+	s.timelineMenu.AddAction(b.includeNew)
+	s.timelineMenu.AddActions(b.ranges)
 
 	undo := b.undo.DefaultAction()
 	shortcut(undo, "Ctrl+Z")
@@ -165,8 +178,7 @@ func (s *shell) updateFlagActions() {
 	b.star.SetEnabled(selected && starred < n)
 	b.unstar.SetEnabled(selected && starred > 0)
 	b.selectAll.SetEnabled(b.matches > 0)
-	b.markAll.SetText(fmt.Sprintf("Mark All Read in View (%d)", b.unread))
-	b.markAll.SetEnabled(!b.saving && b.unread > 0)
+	s.rangeActions()
 	s.read.DefaultAction().SetEnabled(!b.saving && n > 0)
 	s.star.DefaultAction().SetEnabled(!b.saving && n > 0)
 	label, icon := "Mark Read", "mail-read"
@@ -188,4 +200,61 @@ func (s *shell) updateFlagActions() {
 	}
 	s.star.DefaultAction().SetToolTip(s.star.DefaultAction().Text() + " (S)")
 	s.updateUndo()
+}
+
+type readRange int
+
+const (
+	above readRange = iota
+	below
+	dayOld
+	weekOld
+	monthOld
+	originalResults
+	includeArrivals
+)
+
+func (s *shell) readTargets(kind readRange) []string {
+	var ids []string
+	s.eachTarget(kind, func(id string) { ids = append(ids, id) })
+	return ids
+}
+
+func (s *shell) eachTarget(kind readRange, visit func(string)) {
+	row := s.list.CurrentRow()
+	days := map[readRange]int{dayOld: 1, weekOld: 7, monthOld: 30}[kind]
+	cutoff := time.Now().AddDate(0, 0, -days)
+	for _, i := range s.bulk.unreadRows {
+		a := &s.items[i]
+		if kind != includeArrivals && !s.bulk.initial[a.id] {
+			continue
+		}
+		if kind == above && (row < 0 || i >= row) || kind == below && (row < 0 || i <= row) {
+			continue
+		}
+		if days > 0 && (a.published.IsZero() || a.published.Unix() <= 0 || !a.published.Before(cutoff)) {
+			continue
+		}
+		visit(a.id)
+	}
+}
+
+func (s *shell) rangeActions() {
+	b := &s.bulk
+	set := func(a *qt.QAction, label string, n int) {
+		a.SetText(fmt.Sprintf("%s (%d)", label, n))
+		a.SetEnabled(n > 0 && !b.saving && s.index.cancel == nil)
+	}
+	count := func(kind readRange) int {
+		n := 0
+		s.eachTarget(kind, func(string) { n++ })
+		return n
+	}
+	n := count(originalResults)
+	set(b.markAll, "Mark All Read in View", n)
+	set(b.includeNew, "Mark All Including New Arrivals", b.unread)
+	b.includeNew.SetVisible(b.unread > n)
+	for i, label := range []string{"Mark Above Read", "Mark Below Read", "Mark Read - Older Than 1 Day", "Mark Read - Older Than 7 Days", "Mark Read - Older Than 30 Days"} {
+		set(b.ranges[i], label, count(readRange(i)))
+	}
 }

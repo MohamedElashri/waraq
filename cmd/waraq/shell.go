@@ -678,6 +678,11 @@ func (s *shell) update(keepOpen bool) {
 	results := s.searchRows(query)
 	only := s.unreadOnly.IsChecked()
 	s.unreadOnly.SetVisible(filter.key != "unread")
+	capture := !keepOpen || s.bulk.initial == nil
+	if capture {
+		s.bulk.initial = make(map[string]bool)
+	}
+	s.bulk.unreadRows = s.bulk.unreadRows[:0]
 	first, selected, matches, unread := -1, -1, 0, 0
 	for i := range s.items {
 		a := &s.items[i]
@@ -691,7 +696,11 @@ func (s *shell) update(keepOpen bool) {
 			continue
 		}
 		matches++
+		if capture {
+			s.bulk.initial[a.id] = true
+		}
 		if !a.read {
+			s.bulk.unreadRows = append(s.bulk.unreadRows, i)
 			unread++
 		}
 		if first < 0 {

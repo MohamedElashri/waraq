@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	qt "github.com/mappu/miqt/qt6"
 
@@ -16,6 +17,7 @@ import (
 func checkSelection(t *testing.T) {
 	t.Helper()
 	checkTimelineFocus(t)
+	checkProtectedRanges(t)
 	items := sampleLibrary()
 	for _, i := range []int{0, 2, 3} {
 		items[i].text += " probe"
@@ -183,7 +185,10 @@ func checkBatchSync(t *testing.T) {
 	b := &s.bulk
 	// A stale target must abort the whole operation, including the undo step.
 	s.load(append(slices.Clone(s.items), article{id: "not-cached", name: "Missing"}))
-	b.markAll.Trigger()
+	if !b.includeNew.IsVisible() {
+		t.Fatal("missing explicit opt-in for new rows")
+	}
+	b.includeNew.Trigger()
 	waitForGUI(t, func() bool { return !b.saving })
 	if len(b.stack) != 0 || s.items[0].read || s.items[1].read || len(s.session.pending) != 0 || !strings.Contains(s.StatusBar().CurrentMessage(), "Could not save") {
 		t.Fatal("failed batch changed local state or hid the error")
@@ -280,6 +285,30 @@ func checkBatchSync(t *testing.T) {
 	s.account.Click()
 	if s.uploadTimer.IsActive() || len(b.stack) > 0 || b.undo.IsVisible() || len(b.selected) > 0 {
 		t.Fatal("disconnect leaked account actions")
+	}
+	s.Close()
+}
+
+func checkProtectedRanges(t *testing.T) {
+	items := []article{{id: "a", published: time.Now()}, {id: "b", published: time.Now().AddDate(0, 0, -8)}, {id: "c", published: time.Now().AddDate(0, 0, -32)}}
+	s := newShell(items, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	s.list.SetCurrentRow(1)
+	s.load(append([]article{{id: "new", published: time.Now().AddDate(0, 0, -40)}}, items...))
+	for kind, want := range map[readRange][]string{above: {"a"}, below: {"c"}, weekOld: {"b", "c"}, monthOld: {"c"}} {
+		if got := s.readTargets(kind); !slices.Equal(got, want) {
+			t.Fatalf("range %d: %v", kind, got)
+		}
+	}
+	s.bulk.markAll.Trigger()
+	if s.items[0].read || s.bulk.unread != 1 || !s.bulk.includeNew.IsVisible() {
+		t.Fatal("new arrival was not protected")
+	}
+	s.undoChange()
+	s.bulk.includeNew.Trigger()
+	if s.bulk.unread != 0 || len(s.bulk.stack) != 1 {
+		t.Fatal("explicit inclusion failed")
 	}
 	s.Close()
 }

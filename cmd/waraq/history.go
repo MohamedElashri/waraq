@@ -103,6 +103,7 @@ func (s *shell) revisit(direction int) {
 	s.leaveArticle()
 	s.bulk.selected = nil
 	s.history.cursor = index + 1
+	s.bulk.initial = nil
 	s.selectScope(v.scope)
 	if s.filters[s.active].key != v.scope {
 		s.selectScope("all")

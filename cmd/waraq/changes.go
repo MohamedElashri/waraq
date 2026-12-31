@@ -50,13 +50,14 @@ func (s *shell) setSelected(flag string, value bool) {
 }
 
 func (s *shell) markAllRead() {
-	change := flagChange{flag: freshrss.Read, value: true}
-	for i := range s.items {
-		if !s.items[i].read && !s.list.Item(i).IsHidden() {
-			change.ids = append(change.ids, s.items[i].id)
-		}
+	s.markRange(originalResults)
+}
+
+func (s *shell) markRange(kind readRange) {
+	if s.index.cancel != nil {
+		return
 	}
-	s.commitChange(change, explicitEdit)
+	s.commitChange(flagChange{ids: s.readTargets(kind), flag: freshrss.Read, value: true}, explicitEdit)
 }
 
 // Opening an article is navigation, not an explicit flag command.

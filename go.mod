@@ -9,6 +9,7 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.52
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/net v0.65.0
+	golang.org/x/text v0.45.0
 )
 
 require (
@@ -18,5 +19,4 @@ require (
 	github.com/gogs/chardet v0.0.0-20211120154057-b7413eaefb8f // indirect
 	github.com/itlightning/dateparse v0.2.1 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
 )

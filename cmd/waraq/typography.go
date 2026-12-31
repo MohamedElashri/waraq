@@ -102,6 +102,9 @@ func setTypography(view *qt.QTextBrowser, a store.Appearance) {
 	if a.FontFamily != "" {
 		font.SetFamily(a.FontFamily)
 	}
+	// Keep the chosen face first. Prefer Naskh fallbacks for missing
+	// Arabic glyphs so Qt has room to shape stacked vowel marks.
+	font.SetFamilies(append(font.Families(), "Noto Naskh Arabic", "Amiri"))
 	size := a.FontSize
 	// Qt resolves h1 to twice the document's default font even when
 	// the character format reports the explicit CSS point size.

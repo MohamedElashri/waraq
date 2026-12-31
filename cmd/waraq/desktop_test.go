@@ -51,7 +51,7 @@ func checkAccessibility(t *testing.T) {
 	s.tree.SetCurrentItem(s.filters[2].node)
 	s.selectRow(0)
 	s.star.Click()
-	if !s.list.Item(0).IsHidden() || !strings.HasSuffix(label(), ", Read, starred") {
+	if s.list.Item(0).IsHidden() || !strings.HasSuffix(label(), ", Read, starred") {
 		t.Fatal("stale accessible label after changing flags")
 	}
 	s.account.Click()

@@ -77,8 +77,9 @@ starred and unsynced articles.
 | Load images for this article (blocked by default) | **Ctrl+I** |
 | Show keyboard shortcuts | **F1** |
 
-Waraq checks GitHub daily while signed in. You can also use **Menu > Check
-for Updates**. If you installed with curl, approve the update and restart
+Find your version under **Menu > About Waraq**. Waraq checks GitHub daily
+while signed in. You can also use **Menu > Check for Updates**.
+If you installed with curl, approve the update and restart
 Waraq. Other installations open the release page.
 
 ## Looks

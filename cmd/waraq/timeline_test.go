@@ -16,6 +16,20 @@ import (
 	"waraq/internal/store"
 )
 
+func TestTimelineBidi(t *testing.T) {
+	const headline = "2026 - نُسْخَةُ Qt 6.4 (Linux)"
+	rtl := int(qt.AlignAbsolute|qt.AlignRight) | int(qt.TextForceRightToLeft)
+	ltr := int(qt.AlignAbsolute|qt.AlignLeft) | int(qt.TextForceLeftToRight)
+	if rowTextFlags(headline)&rtl != rtl || rowTextFlags("Linux - "+headline)&ltr != ltr {
+		t.Fatal("mixed timeline text should follow the paragraph's first strong character")
+	}
+	// The shaping limit falls between the shadda and fatha.
+	prefix := strings.Repeat("x", 1020)
+	if got := rowText(prefix + "بَّاقٍ"); got != prefix+"\u2026" {
+		t.Fatal("timeline truncation left a partially vocalized letter")
+	}
+}
+
 func timelineAction(t *testing.T, s *shell, labels ...string) *qt.QAction {
 	t.Helper()
 	menu := s.timelineMenu

@@ -113,7 +113,7 @@ func (s *shell) revisit(direction int) {
 	s.search.BlockSignals(true)
 	s.search.SetText(v.query)
 	s.search.BlockSignals(false)
-	// Keep articles open even after they have left Unread. Replaying a visit
+	// Keep the read article selected in Unread. Replaying a visit
 	// never marks an article read or requests Reader View from the publisher.
 	s.current = &s.items[row]
 	s.full.page.reset(s.current)

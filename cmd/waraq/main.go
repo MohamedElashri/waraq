@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"os"
+	"strings"
 
 	qt "github.com/mappu/miqt/qt6"
 	"github.com/mappu/miqt/qt6/mainthread"
@@ -82,6 +83,17 @@ func newReader(parent *qt.QWidget, open func(*qt.QUrl) bool) *qt.QTextBrowser {
 	view.SetOpenLinks(false)
 	view.SetOpenExternalLinks(false)
 	view.SetAcceptDrops(false)
+	// Keep display-only Unicode isolates out of copied commands and URLs.
+	view.OnCreateMimeDataFromSelection(func(super func() *qt.QMimeData) *qt.QMimeData {
+		data := super()
+		if text := data.Text(); strings.ContainsFunc(text, isIsolate) {
+			data.SetText(withoutIsolates(text))
+			if data.HasHtml() {
+				data.SetHtml(withoutIsolates(data.Html()))
+			}
+		}
+		return data
+	})
 	view.OnAnchorClicked(func(link *qt.QUrl) {
 		if link.IsValid() && reader.WebLink(link.ToString()) {
 			open(link)

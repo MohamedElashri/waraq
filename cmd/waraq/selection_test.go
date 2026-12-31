@@ -82,12 +82,17 @@ func checkSelection(t *testing.T) {
 	s.unreadOnly.Click()
 	b.selectAll.Trigger()
 	b.markAll.Trigger()
-	if !s.empty.IsVisible() || b.markAll.IsEnabled() || s.current == nil || !s.current.read || len(b.stack) != 1 || len(b.stack[0].ids) != 2 {
+	if s.empty.IsVisible() || b.matches != 1 || b.markAll.IsEnabled() || s.current == nil || !s.current.read || len(b.stack) != 1 || len(b.stack[0].ids) != 2 {
 		t.Fatal("Mark All Read should preserve the reader and affect only unread matches")
 	}
-	if b.read.IsEnabled() || b.unreadAction.IsEnabled() || b.star.IsEnabled() || b.selectAll.IsEnabled() || len(b.selected) > 0 {
+	if b.read.IsEnabled() || !b.unreadAction.IsEnabled() || !b.selectAll.IsEnabled() || len(b.selected) > 0 || len(s.list.SelectedItems()) != 1 {
+		t.Fatal("only the current read article should remain selected")
+	}
+	s.search.SetText("absent")
+	if !s.empty.IsVisible() || b.read.IsEnabled() || b.unreadAction.IsEnabled() || b.star.IsEnabled() || b.selectAll.IsEnabled() || len(b.selected) > 0 {
 		t.Fatal("empty results kept selection commands enabled")
 	}
+	s.search.SetText("probe")
 	b.undo.Click()
 	if b.unread != 2 || s.empty.IsVisible() || s.current.read {
 		t.Fatal("undo did not restore filtered rows")

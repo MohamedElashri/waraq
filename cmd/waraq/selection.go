@@ -69,7 +69,16 @@ func (s *shell) selectionChanged() {
 			b.selected[s.items[s.list.Row(row)].id] = true
 		}
 	} else if len(rows) == 1 {
+		previous := s.current
 		s.previewRow(s.list.Row(rows[0]))
+		// A range can shrink to a single preview without an open command.
+		// Ordinary clicks refilter on release so the target stays under the mouse.
+		if previous != nil && previous != s.current && previous.read &&
+			(s.unreadOnly.IsChecked() || s.filters[s.active].key == "unread") &&
+			qt.QGuiApplication_KeyboardModifiers()&(qt.ControlModifier|qt.ShiftModifier) != 0 {
+			s.update(true)
+			return
+		}
 	}
 	s.updateActions()
 }
@@ -148,8 +157,8 @@ func (s *shell) updateFlagActions() {
 		}
 	}
 	b.allRead, b.allStarred = n > 0 && read == n, n > 0 && starred == n
-	// The Article commands can still target an open article that just
-	// left Unread. Selection commands require actual timeline rows.
+	// Unstarring can leave an article open outside the Starred timeline.
+	// Selection commands require actual timeline rows.
 	selected := !b.saving && (len(b.selected) > 1 || len(s.list.SelectedItems()) > 0)
 	b.read.SetEnabled(selected && read < n)
 	b.unreadAction.SetEnabled(selected && read > 0)

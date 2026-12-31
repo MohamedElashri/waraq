@@ -122,8 +122,8 @@ func (s *shell) resetLibrary(subs []freshrss.Subscription, items []article, v st
 	s.search.BlockSignals(true)
 	s.search.SetText(v.Search)
 	s.search.BlockSignals(false)
-	// A preview never marks an article read. The open article may have
-	// left Unread on the last explicit selection.
+	// Restore the open article even if it was marked read in Unread
+	// or unstarred in Starred. A preview never marks an article read.
 	filter := s.filters[s.active]
 	for i := range s.items {
 		if s.items[i].id != v.Article {

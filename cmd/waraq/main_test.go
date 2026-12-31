@@ -25,6 +25,7 @@ func TestReader(t *testing.T) {
 	checkTimelineRows(t)
 
 	checkArticles(t)
+	checkArticleCursor(t)
 	checkArticleHeader(t)
 	checkAppearance(t)
 	checkToolbarDialog(t)
@@ -130,6 +131,87 @@ func checkArticles(t *testing.T) {
 	}
 	if !slices.Equal(opened, []string{"https://example.org/post"}) {
 		t.Errorf("unexpected link actions %v", opened)
+	}
+}
+
+func checkArticleCursor(t *testing.T) {
+	view := newReader(nil, func(*qt.QUrl) bool { return false })
+	defer view.Delete()
+	view.Resize(420, 400)
+	view.Show()
+	const link = "https://example.org/article"
+	story := article{name: "Headline", html: `<p>Select this text.</p><p><a href="` + link + `">Read the source</a></p>`}
+	showArticle(view, &story)
+	qt.QCoreApplication_ProcessEvents()
+
+	viewport := view.Viewport()
+	textRect := func(text string) *qt.QRect {
+		t.Helper()
+		cursor := view.Document().Find(text)
+		defer releaseCursor(cursor)
+		if cursor.IsNull() {
+			t.Fatalf("missing article text %q", text)
+		}
+		cursor.SetPosition(cursor.SelectionStart())
+		return view.CursorRect(cursor)
+	}
+	mouse := func(kind qt.QEvent__Type, x, y int, button, buttons qt.MouseButton) {
+		point := qt.NewQPointF3(float64(x), float64(y))
+		defer point.Delete()
+		event := qt.NewQMouseEvent(kind, point, button, buttons, qt.NoModifier)
+		defer event.Delete()
+		qt.QCoreApplication_SendEvent(viewport.QObject, event.QEvent)
+	}
+	hover := func(label string, x, y int, want qt.CursorShape) {
+		t.Helper()
+		mouse(qt.QEvent__MouseMove, x, y, qt.NoButton, qt.NoButton)
+		if got := viewport.Cursor().Shape(); got != want {
+			t.Errorf("%s cursor = %v, want %v", label, got, want)
+		}
+	}
+	text := textRect("Select")
+	source := textRect("Read the source")
+	hover("body text", text.X()+2, text.Center().Y(), qt.IBeamCursor)
+	wordGap := (textRect(" this").X() + textRect("this").X()) / 2
+	hover("between words in the same line", wordGap, text.Center().Y(), qt.IBeamCursor)
+	hover("space beside the line", viewport.Width()-10, text.Center().Y(), qt.ArrowCursor)
+	hover("link", source.X()+2, source.Center().Y(), qt.PointingHandCursor)
+	hover("blank below article", source.X()+2, viewport.Height()-10, qt.ArrowCursor)
+
+	start, end, y := text.X(), textRect(" text.").X(), text.Center().Y()
+	mouse(qt.QEvent__MouseButtonPress, start, y, qt.LeftButton, qt.LeftButton)
+	mouse(qt.QEvent__MouseMove, end, y, qt.NoButton, qt.LeftButton)
+	mouse(qt.QEvent__MouseButtonRelease, end, y, qt.LeftButton, qt.NoButton)
+	cursor := view.TextCursor()
+	defer releaseCursor(cursor)
+	if got := cursor.SelectedText(); got != "Select this" {
+		t.Errorf("drag selected %q, want %q", got, "Select this")
+	}
+
+	story.html = strings.Repeat("<p>x</p>", 35) + `<p>Bottom <a href="` + link + `">paragraph.</a></p>`
+	showArticle(view, &story)
+	bar := view.VerticalScrollBar()
+	bar.SetValue(bar.Maximum())
+	bottom := textRect("Bottom")
+	hover("scrolled body text", bottom.X()+2, bottom.Center().Y(), qt.IBeamCursor)
+
+	bottomLink := textRect("paragraph.")
+	local := qt.NewQPoint2(bottomLink.X()+2, bottomLink.Center().Y())
+	defer local.Delete()
+	original := qt.QCursor_Pos()
+	defer qt.QCursor_SetPosWithQPoint(original)
+	qt.QCursor_SetPosWithQPoint(viewport.MapToGlobalWithQPoint(local))
+	qt.QCoreApplication_ProcessEvents()
+	if !viewport.UnderMouse() || viewport.Cursor().Shape() != qt.PointingHandCursor {
+		t.Fatal("pointer must start over the scrolled link")
+	}
+	bar.SetValue(0)
+	if got := viewport.Cursor().Shape(); got != qt.ArrowCursor {
+		t.Errorf("scrolling the link away left cursor %v over whitespace", got)
+	}
+	bar.SetValue(bar.Maximum())
+	if got := viewport.Cursor().Shape(); got != qt.PointingHandCursor {
+		t.Errorf("scrolling the link back left cursor %v over the link", got)
 	}
 }
 

@@ -73,6 +73,7 @@ starred and unsynced articles.
 | Scroll or open the next unread article | **Space** |
 | Toggle read or starred status | **M** or **S** |
 | Search your library | **Ctrl+F** |
+| Save a search in the sidebar | **Search Options > Advanced Search** |
 | Load the full article in Reader View | **Ctrl+Shift+R** |
 | Load images for this article (blocked by default) | **Ctrl+I** |
 | Show keyboard shortcuts | **F1** |

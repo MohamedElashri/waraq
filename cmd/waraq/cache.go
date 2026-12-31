@@ -53,7 +53,7 @@ func (s *shell) currentView() store.View {
 	workspace := s.workspace
 	workspace.Splitters = maps.Clone(workspace.Splitters)
 	v := store.View{
-		Workspace: workspace, History: s.historyLimit,
+		Workspace: workspace, History: s.historyLimit, Saved: s.saved, Filter: s.advanced,
 		Changes: s.positions, Timeline: s.timeline,
 		Geometry: s.SaveGeometry(), Splitter: workspace.Splitters[columns], Appearance: s.appearance,
 		Scope: s.filters[s.active].key, Search: s.search.Text(),
@@ -101,6 +101,7 @@ func (s *shell) resetLibrary(subs []freshrss.Subscription, items []article, v st
 	s.index = searchIndex{}
 	s.bulk.selected = nil
 	s.bulk.initial = nil
+	s.saved, s.advanced = v.Saved, v.Filter
 	s.positions = v.Changes
 	s.closeArticleFind()
 	s.unreadOnly.SetChecked(v.UnreadOnly)

@@ -73,7 +73,20 @@ type sharedLayout struct {
 	Geometry, Splitter []byte
 }
 
+type SearchFilter struct {
+	ReadOnly, Starred bool
+	Days              int
+}
+
+type SavedSearch struct {
+	Name, Query, Scope string
+	UnreadOnly         bool
+	Filter             SearchFilter
+}
+
 type View struct {
+	Saved  []SavedSearch
+	Filter SearchFilter
 	Appearance
 	History                HistoryLimit `json:"-"`
 	Timeline               Timeline     `json:"-"`

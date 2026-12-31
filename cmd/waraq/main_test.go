@@ -40,6 +40,7 @@ func TestReader(t *testing.T) {
 	checkArticleFind(t)
 	checkMixedArticle(t)
 	checkIndexedSearch(t)
+	checkSavedSearch(t)
 	checkLongArabicArticle(t)
 	checkReadingHistory(t)
 	checkShell(t)

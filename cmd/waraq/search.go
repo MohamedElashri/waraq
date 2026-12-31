@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	qt "github.com/mappu/miqt/qt6"
+
+	"waraq/internal/store"
 )
 
 func (s *shell) setupSearch() {
@@ -108,6 +110,7 @@ func (s *shell) setupSearchOptions() func() {
 		return a
 	}
 	all := add("Search All Articles", func() {
+		s.advanced = store.SearchFilter{}
 		s.unreadOnly.SetChecked(false)
 		if s.active == 0 {
 			s.update(false)
@@ -117,7 +120,19 @@ func (s *shell) setupSearchOptions() func() {
 	})
 	only := add("Unread Only", s.unreadOnly.Click)
 	only.SetCheckable(true)
-	clearQuery := add("Clear Search", s.search.Clear)
+	clearQuery := add("Clear Search", s.clearQuery)
+	advanced := qt.NewQAction5("Advanced Search...", menu.QObject)
+	advanced.OnTriggered(func() { s.advancedSearch() })
+	menu.AddAction(advanced)
+	remove := menu.AddMenuWithTitle("Remove Saved Search")
+	remove.OnAboutToShow(func() {
+		remove.Clear()
+		for i, v := range s.saved {
+			a := qt.NewQAction5(strings.ReplaceAll(v.Name, "&", "&&"), remove.QObject)
+			a.OnTriggered(func() { s.removeSearch(i) })
+			remove.AddAction(a)
+		}
+	})
 	heading := menu.AddSection("Recent Searches")
 	recent := &s.recentActions
 	for i := range recent {
@@ -131,11 +146,12 @@ func (s *shell) setupSearchOptions() func() {
 	menu.AddSeparator()
 	forget := add("Clear Recent Searches", s.clearSearches)
 	refresh := func() {
-		all.SetEnabled(s.active != 0 || s.unreadOnly.IsChecked())
+		all.SetEnabled(s.active != 0 || s.unreadOnly.IsChecked() || s.advanced != (store.SearchFilter{}))
+		remove.MenuAction().SetEnabled(len(s.saved) > 0)
 		unread := s.filters[s.active].key == "unread"
 		only.SetChecked(s.unreadOnly.IsChecked() || unread)
 		only.SetEnabled(!unread)
-		clearQuery.SetEnabled(s.search.Text() != "")
+		clearQuery.SetEnabled(s.search.Text() != "" || s.advanced != (store.SearchFilter{}))
 		heading.SetVisible(len(s.recentSearches) > 0)
 		forget.SetVisible(len(s.recentSearches) > 0)
 		for i, action := range recent {

@@ -36,6 +36,8 @@ func TestReader(t *testing.T) {
 	checkImages(t)
 	checkReaderView(t)
 	checkArticleFind(t)
+	checkMixedArticle(t)
+	checkLongArabicArticle(t)
 	checkReadingHistory(t)
 	checkShell(t)
 	checkTimeline(t)
@@ -121,5 +123,49 @@ func checkArticles(t *testing.T) {
 	}
 	if !slices.Equal(opened, []string{"https://example.org/post"}) {
 		t.Errorf("unexpected link actions %v", opened)
+	}
+}
+
+func checkLongArabicArticle(t *testing.T) {
+	t.Helper()
+	view := newReader(nil, func(*qt.QUrl) bool { return false })
+	defer view.Delete()
+	view.Resize(580, 600)
+	view.Show()
+	const sentence = "قَرَأْتُ النَّصَّ العَرَبِيَّ بِالتَّشْكِيلِ، ثُمَّ جَرَّبْتُ Waraq 2.4 (Linux). "
+	paragraph := "<p>" + strings.Repeat(sentence, 5) + "</p>"
+	const table = `<table dir="rtl"><tr><td>الأَوَّل</td><td>الثَّانِي</td></tr></table>`
+	story := article{name: "دِرَاسَةٌ (2008-2025)", html: strings.Repeat(paragraph, 160) +
+		"<p>الأَعْوَامُ 2010\u20132022</p>" + table + "<p>English appendix</p>"}
+	showArticle(view, &story)
+	qt.QCoreApplication_ProcessEvents()
+	if strings.Count(view.ToPlainText(), sentence) != 800 || view.VerticalScrollBar().Maximum() == 0 {
+		t.Fatal("long vocalized article lost text or did not scroll")
+	}
+	// Check visual order as well as logical text, including near the end.
+	x := func(text string) int {
+		t.Helper()
+		cursor := view.Document().Find(text)
+		defer releaseCursor(cursor)
+		if cursor.IsNull() {
+			t.Fatalf("missing %q", text)
+		}
+		view.SetTextCursor(cursor)
+		view.EnsureCursorVisible()
+		cursor.SetPosition(cursor.SelectionStart() + 1)
+		return view.CursorRect(cursor).X()
+	}
+	for _, width := range []int{580, 365} {
+		view.Resize(width, 600)
+		qt.QCoreApplication_ProcessEvents()
+		if x("2008") >= x("2025") || x("2010") >= x("2022") {
+			t.Fatalf("reversed year range at width %d", width)
+		}
+		if x("الأَوَّل") <= x("الثَّانِي") {
+			t.Fatalf("left-to-right table at width %d", width)
+		}
+		if view.HorizontalScrollBar().Maximum() != 0 || view.VerticalScrollBar().Value() == 0 {
+			t.Fatalf("unexpected overflow or position at width %d", width)
+		}
 	}
 }

@@ -21,8 +21,8 @@ type articleFind struct {
 	entry          *qt.QLineEdit
 	count          *qt.QLabel
 	previous, next *qt.QToolButton
-	starts         []int
-	index, length  int
+	matches        []articleMatch
+	index          int
 }
 
 func (s *shell) setupArticleFind(layout *qt.QVBoxLayout) {
@@ -116,29 +116,71 @@ func cursorLength(text string) int {
 	return n
 }
 
+type articleMatch struct{ start, end int }
+
+func isIsolate(r rune) bool {
+	return r >= '\u2066' && r <= '\u2069'
+}
+
+func withoutIsolates(text string) string {
+	return strings.Map(func(r rune) rune {
+		if isIsolate(r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// Ignore directional isolates when finding a phrase, then include any
+// internal controls in the Qt selection. Leave combining marks intact.
+func findMatches(text, query string) []articleMatch {
+	if query == "" {
+		return nil
+	}
+	var controls []int
+	pos := 0
+	text = strings.Map(func(r rune) rune {
+		if isIsolate(r) {
+			controls = append(controls, pos)
+			return -1
+		}
+		pos += utf16.RuneLen(r)
+		return r
+	}, strings.ToLower(text))
+
+	var matches []articleMatch
+	length := cursorLength(query)
+	pos, hidden := 0, 0
+	for {
+		before, rest, found := strings.Cut(text, query)
+		if !found {
+			return matches
+		}
+		pos += cursorLength(before)
+		for hidden < len(controls) && controls[hidden] <= pos {
+			hidden++
+		}
+		start := pos + hidden
+		pos += length
+		for hidden < len(controls) && controls[hidden] < pos {
+			hidden++
+		}
+		matches = append(matches, articleMatch{start, pos + hidden})
+		text = rest
+	}
+}
+
 func (s *shell) searchArticle() {
 	f := &s.find
-	query := strings.ToLower(f.entry.Text())
-	f.starts = nil
+	query := strings.ToLower(withoutIsolates(f.entry.Text()))
+	f.matches = nil
 	if query != "" {
-		f.length = cursorLength(query)
-		text := strings.ToLower(s.view.ToPlainText())
-		pos := 0
-		for {
-			before, rest, found := strings.Cut(text, query)
-			if !found {
-				break
-			}
-			pos += cursorLength(before)
-			f.starts = append(f.starts, pos)
-			pos += f.length
-			text = rest
-		}
+		f.matches = findMatches(s.view.ToPlainText(), query)
 	}
-	f.next.SetEnabled(len(f.starts) > 0)
-	f.previous.SetEnabled(len(f.starts) > 0)
-	if len(f.starts) > 0 {
-		f.index = min(f.index, len(f.starts)-1)
+	f.next.SetEnabled(len(f.matches) > 0)
+	f.previous.SetEnabled(len(f.matches) > 0)
+	if len(f.matches) > 0 {
+		f.index = min(f.index, len(f.matches)-1)
 		s.showArticleMatch()
 		return
 	}
@@ -163,7 +205,7 @@ func (s *shell) findNext(backward bool) {
 		s.openArticleFind()
 		return
 	}
-	n := len(f.starts)
+	n := len(f.matches)
 	if n == 0 {
 		return
 	}
@@ -177,12 +219,12 @@ func (s *shell) findNext(backward bool) {
 
 func (s *shell) showArticleMatch() {
 	f := &s.find
-	start := f.starts[f.index]
+	match := f.matches[f.index]
 	cursor := s.view.TextCursor()
 	defer releaseCursor(cursor)
-	cursor.SetPosition(start)
-	cursor.SetPosition2(start+f.length, qt.QTextCursor__KeepAnchor)
+	cursor.SetPosition(match.start)
+	cursor.SetPosition2(match.end, qt.QTextCursor__KeepAnchor)
 	s.view.SetTextCursor(cursor)
 	s.view.EnsureCursorVisible()
-	f.count.SetText(fmt.Sprintf("%d of %d", f.index+1, len(f.starts)))
+	f.count.SetText(fmt.Sprintf("%d of %d", f.index+1, len(f.matches)))
 }

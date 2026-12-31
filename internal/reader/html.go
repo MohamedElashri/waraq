@@ -43,7 +43,11 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 			out.WriteString(`<p class="source">`)
 		}
 		if size := header.IconSize; size > 0 {
-			fmt.Fprintf(&out, `<img src="%s" width="%d" height="%d" align="right" alt="">`, HeaderIcon, size, size)
+			side := "right"
+			if IsRTL(feed) {
+				side = "left"
+			}
+			fmt.Fprintf(&out, `<img src="%s" width="%d" height="%d" align="%s" alt="">`, HeaderIcon, size, size, side)
 		}
 		if feed != "" && title != "" && headingText(first) == feed && headingText(nextContent(first.NextSibling)) == title {
 			for child := range first.ChildNodes() {
@@ -53,7 +57,7 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 			first.Parent.RemoveChild(first)
 			first = next
 		} else {
-			out.WriteString(html.EscapeString(feed))
+			out.WriteString(html.EscapeString(m.displayText(feed)))
 		}
 		if author != "" {
 			if feed != "" {
@@ -67,10 +71,14 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 		m.writeNode(&out, first, "")
 		first.Parent.RemoveChild(first)
 	} else if title != "" {
-		out.WriteString("<h1>" + html.EscapeString(title) + "</h1>")
+		out.WriteString("<h1>" + html.EscapeString(m.displayText(title)) + "</h1>")
 	}
 	if date := header.Date; date != "" {
-		out.WriteString(`<p class="published">` + html.EscapeString(date) + "</p>")
+		align := ""
+		if IsRTL(title) {
+			align = ` align="right"`
+		}
+		out.WriteString(`<p class="published"` + align + ">" + html.EscapeString(date) + "</p>")
 		if author != "" {
 			removeRepeatedByline(leadingContent(doc), author, date)
 		}
@@ -137,18 +145,22 @@ func headingText(n *html.Node) string {
 type markup struct {
 	image InlineImage
 	cache bool
+	dir   string
 }
 
 func (m markup) writeNode(out *strings.Builder, n *html.Node, link string) {
 	if n.Type == html.TextNode {
-		out.WriteString(html.EscapeString(n.Data))
+		out.WriteString(html.EscapeString(m.displayText(n.Data)))
 		return
 	}
 	if n.Type == html.ElementNode {
 		if n.Namespace != "" || (m.cache && recommendations(n)) {
 			return
 		}
-		switch n.Data {
+		tag := n.Data
+		dir := direction(n)
+		block := false
+		switch tag {
 		case "head", "script", "style", "iframe", "object", "template":
 			return
 		case "img":
@@ -182,28 +194,83 @@ func (m markup) writeNode(out *strings.Builder, n *html.Node, link string) {
 			return
 		case "a":
 			if href := attr(n, "href"); WebLink(href) {
-				link = "<a href=\"" + html.EscapeString(href) + "\">"
+				link = "<a href=\"" + html.EscapeString(href) + "\""
+				if m.cache && dir != "" {
+					link += " dir=\"" + dir + "\""
+				}
+				link += ">"
 				out.WriteString(link)
 				defer out.WriteString("</a>")
 			}
-		case "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote",
-			"em", "i", "strong", "b", "u", "s", "sub", "sup", "pre", "code",
-			"ol", "ul", "li", "table", "tr", "td", "th", "span":
-			out.WriteString("<" + n.Data)
+			tag = ""
+		case "html", "body", "article", "section":
+			// Retain the direction of wrappers Qt does not understand.
+			if dir == "" {
+				tag = ""
+				break
+			}
+			tag = "div"
+			fallthrough
+		case "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre",
+			"ol", "ul", "li", "table", "tr", "td", "th":
+			block = true
+		case "bdi":
+			tag = "span"
+		case "em", "i", "strong", "b", "u", "s", "sub", "sup", "code", "span":
+		default:
+			tag, dir = "", ""
+		}
+
+		if !m.cache {
+			dir = m.displayDirection(n, dir)
+		}
+		if tag != "" {
+			out.WriteString("<" + tag)
 			// Paragraph spacing percentages otherwise add a fraction of the
 			// whole image height beneath a standalone picture.
-			if m.image != nil && (n.Data == "p" || n.Data == "div") && pictureBlock(n) {
+			if m.image != nil && (tag == "p" || tag == "div") && pictureBlock(n) {
 				out.WriteString(` class="picture"`)
 			}
-			if dir := attr(n, "dir"); dir == "rtl" || dir == "ltr" {
+			if dir != "" && (block || m.cache) {
 				out.WriteString(" dir=\"" + dir + "\"")
 			}
 			out.WriteString(">")
-			defer out.WriteString("</" + n.Data + ">")
+			defer out.WriteString("</" + tag + ">")
+		}
+		if !m.cache && dir != "" {
+			m.dir = dir
+			if !block {
+				// Qt applies dir to blocks only. Isolate inline runs at display
+				// time so punctuation stays with its own text.
+				if dir == "rtl" {
+					out.WriteString("\u2067")
+				} else {
+					out.WriteString("\u2066")
+				}
+				defer out.WriteString("\u2069")
+			}
 		}
 	}
+	// Qt lays out table cells left to right even with dir=rtl. Mirror just
+	// the columns at display time, keeping row and cached text order intact.
+	if !m.cache && n.Type == html.ElementNode && n.Data == "tr" && m.dir == "rtl" {
+		for child := n.LastChild; child != nil; child = child.PrevSibling {
+			m.writeNode(out, child, link)
+		}
+		return
+	}
+	// Feeds can mix bare text and inline markup without a paragraph.
+	// Use its direction for commands and links, never for a later block.
+	inline := m
 	for child := range n.ChildNodes() {
-		m.writeNode(out, child, link)
+		if !m.cache && inline.dir == "" && child.Type == html.TextNode {
+			inline.dir = firstStrong(child.Data)
+		}
+		if child.Type == html.ElementNode && (child.Data == "code" || child.Data == "a") {
+			inline.writeNode(out, child, link)
+		} else {
+			m.writeNode(out, child, link)
+		}
 	}
 }
 

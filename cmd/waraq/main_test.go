@@ -31,6 +31,7 @@ func TestReader(t *testing.T) {
 	checkWorkspace(t)
 	checkReadingControls(t)
 	checkPreview(t)
+	checkFeedNavigation(t)
 	checkSearchOptions(t)
 	checkShare(t)
 	checkReadingContinuity(t)

@@ -61,8 +61,9 @@ main() {
     exec 9<"$lib"
     flock -n 9 || fail 'Another installation is active.'
     if [ -e "$app" ] || [ -L "$app" ] || [ -n "$from" ]; then
-        [ ! -L "$app" ] && [ -f "$app/.version" ] && [ "$(readlink "$cli")" = "$app/bin/waraq" ] ||
+        if [ -L "$app" ] || [ ! -f "$app/.version" ] || [ "$(readlink "$cli")" != "$app/bin/waraq" ]; then
             fail "Unmanaged installation at $app"
+        fi
         current=$(cat "$app/.version")
         version_ok "$current" || fail 'Invalid installed version.'
         [ -z "$from" ] || [ "$from" = "$current" ] || fail 'Installation changed. Restart Waraq.'

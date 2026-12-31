@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -127,12 +128,12 @@ func checkUpdates(t *testing.T) {
 	}
 
 	opened = ""
-	for _, action := range s.menu.Actions() {
-		if action.Text() == "About Waraq" {
-			action.Trigger()
-			break
-		}
+	actions := s.menu.Actions()
+	check := slices.IndexFunc(actions, func(a *qt.QAction) bool { return a.UnsafePointer() == u.check.UnsafePointer() })
+	if check < 0 || check+1 == len(actions) || actions[check+1].Text() != "About Waraq" {
+		t.Fatal("About Waraq must appear directly below Check for Updates")
 	}
+	actions[check+1].Trigger()
 	w := qt.QApplication_ActiveModalWidget()
 	if w == nil || w.WindowTitle() != "About Waraq" || opened != "" {
 		t.Fatal("About must open locally from the application menu")

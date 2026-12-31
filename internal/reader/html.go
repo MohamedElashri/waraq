@@ -15,6 +15,7 @@ const HeaderIcon = "waraq-feed:icon"
 
 type Header struct {
 	Feed, Author, Title, Date string
+	WebsiteURL, ArticleURL    string
 	IconSize                  int
 	BodyAlignment             string
 	HideArticleDetails        bool
@@ -33,6 +34,7 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 	m := markup{image: image}
 	first := leadingContent(doc)
 	feed, title := header.Feed, header.Title
+	website := websiteURL(header.WebsiteURL, header.ArticleURL)
 	author := strings.TrimSpace(header.Author)
 	if strings.EqualFold(author, strings.TrimSpace(feed)) {
 		author = ""
@@ -53,6 +55,7 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 			fmt.Fprintf(&out, `<img src="%s" width="%d" height="%d" align="%s" alt="">`, HeaderIcon, size, size, side)
 		}
 		if feed != "" && title != "" && headingText(first) == feed && headingText(nextContent(first.NextSibling)) == title {
+			linkHeading(first, website)
 			for child := range first.ChildNodes() {
 				m.writeNode(&out, child, "")
 			}
@@ -60,7 +63,7 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 			first.Parent.RemoveChild(first)
 			first = next
 		} else {
-			out.WriteString(html.EscapeString(m.displayText(feed)))
+			out.WriteString(headerLabel(m.displayText(feed), website))
 		}
 		if showAuthor {
 			if feed != "" {
@@ -71,10 +74,11 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 		out.WriteString("</p><hr>")
 	}
 	if heading := headingText(first); heading != "" && (heading == title || title == "") {
+		linkHeading(first, header.ArticleURL)
 		m.writeNode(&out, first, "")
 		first.Parent.RemoveChild(first)
 	} else if title != "" {
-		out.WriteString("<h1>" + html.EscapeString(m.displayText(title)) + "</h1>")
+		out.WriteString("<h1>" + headerLabel(m.displayText(title), header.ArticleURL) + "</h1>")
 	}
 	if date := header.Date; date != "" {
 		if !header.HideArticleDetails {
@@ -97,6 +101,39 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 		m.writeNode(&out, doc, "")
 	}
 	return out.String(), nil
+}
+
+func websiteURL(site, article string) string {
+	if WebLink(site) {
+		return site
+	}
+	if !WebLink(article) {
+		return ""
+	}
+	u, _ := url.Parse(article)
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+}
+
+func headerLabel(text, href string) string {
+	label := html.EscapeString(text)
+	if label == "" || !WebLink(href) {
+		return label
+	}
+	return `<a href="` + html.EscapeString(href) + `">` + label + "</a>"
+}
+
+// Keep the heading's inline formatting when supplying its own destination.
+func linkHeading(n *html.Node, href string) {
+	if !WebLink(href) {
+		return
+	}
+	link := &html.Node{Type: html.ElementNode, Data: "a", Attr: []html.Attribute{{Key: "href", Val: href}}}
+	for n.FirstChild != nil {
+		child := n.FirstChild
+		n.RemoveChild(child)
+		link.AppendChild(child)
+	}
+	n.AppendChild(link)
 }
 
 // Drop only a complete leading paragraph. Preserve linked credits, images
@@ -205,7 +242,7 @@ func (m markup) writeNode(out *strings.Builder, n *html.Node, link string) {
 			out.WriteString("<" + n.Data + ">")
 			return
 		case "a":
-			if href := attr(n, "href"); WebLink(href) {
+			if href := attr(n, "href"); link == "" && WebLink(href) {
 				link = "<a href=\"" + html.EscapeString(href) + "\""
 				if m.cache && dir != "" {
 					link += " dir=\"" + dir + "\""

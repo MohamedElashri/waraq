@@ -3,12 +3,15 @@ package main
 import (
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 	"testing"
 
 	qt "github.com/mappu/miqt/qt6"
 
+	"waraq/internal/freshrss"
 	"waraq/internal/reader"
+	"waraq/internal/store"
 )
 
 func checkArticleHeader(t *testing.T) {
@@ -16,6 +19,7 @@ func checkArticleHeader(t *testing.T) {
 	checkLateHeaderIcon(t, "Mira")
 	checkLateHeaderIcon(t, "")
 	checkPublisherIcon(t)
+	checkHeaderLinks(t)
 	view := newReader(nil, func(*qt.QUrl) bool { return false })
 	defer view.Delete()
 	view.Resize(320, 480)
@@ -70,6 +74,55 @@ func checkArticleHeader(t *testing.T) {
 			t.Fatalf("lost header hierarchy at %d pt: title %d, body %d, date %d (%d)", size,
 				title.PointSize(), body.PointSize(), date.PointSize(), date.Weight())
 		}
+	}
+}
+
+func checkHeaderLinks(t *testing.T) {
+	t.Helper()
+	const website = "https://paper.example/edition/"
+	const original = "https://articles.example/winter?part=1"
+	const title = "Winter trail"
+	subs := []freshrss.Subscription{{ID: "paper", Title: "Paper", WebsiteURL: website}}
+	rows := []store.Article{{ID: "story", FeedID: "paper", Title: title, URL: original, HTML: "<p>Body</p>", ReaderHTML: "<p>Full article</p>"}}
+	var visited []string
+	s := newShell(articles(subs, rows), func(link *qt.QUrl) bool {
+		visited = append(visited, link.ToString())
+		return true
+	})
+	defer s.Delete()
+	s.Show()
+	qt.QCoreApplication_ProcessEvents()
+	click := func(label string) {
+		t.Helper()
+		cursor := s.view.Document().Find(label)
+		defer releaseCursor(cursor)
+		if cursor.IsNull() {
+			t.Fatalf("missing header label %q", label)
+		}
+		cursor.SetPosition(cursor.SelectionStart())
+		rect := s.view.CursorRect(cursor)
+		point := qt.NewQPointF3(float64(rect.X()+2), float64(rect.Center().Y()))
+		defer point.Delete()
+		viewport := s.view.Viewport()
+		press := qt.NewQMouseEvent(qt.QEvent__MouseButtonPress, point, qt.LeftButton, qt.LeftButton, qt.NoModifier)
+		defer press.Delete()
+		release := qt.NewQMouseEvent(qt.QEvent__MouseButtonRelease, point, qt.LeftButton, qt.NoButton, qt.NoModifier)
+		defer release.Delete()
+		qt.QCoreApplication_SendEvent(viewport.QObject, press.QEvent)
+		qt.QCoreApplication_SendEvent(viewport.QObject, release.QEvent)
+	}
+	click("Paper")
+	click(title)
+	s.switchReader()
+	click("Paper")
+	click(title)
+
+	subs[0].WebsiteURL = "https://paper.example/new-edition/"
+	s.load(articles(subs, rows))
+	click("Paper")
+	want := []string{website, original, website, original, subs[0].WebsiteURL}
+	if !slices.Equal(visited, want) {
+		t.Fatalf("header clicks opened %v, want %v", visited, want)
 	}
 }
 

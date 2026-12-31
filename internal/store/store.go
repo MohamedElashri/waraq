@@ -243,6 +243,10 @@ const schemaV8 = `
 ALTER TABLE articles ADD COLUMN read_later INTEGER NOT NULL DEFAULT 0;
 PRAGMA user_version=8;`
 
+const schemaV9 = `
+ALTER TABLE feeds ADD COLUMN website_url TEXT NOT NULL DEFAULT '';
+PRAGMA user_version=9;`
+
 func (s *DB) migrate() (err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -293,7 +297,12 @@ func (s *DB) migrate() (err error) {
 		if _, err = tx.Exec(schemaV8); err != nil {
 			return err
 		}
+		fallthrough
 	case 8:
+		if _, err = tx.Exec(schemaV9); err != nil {
+			return err
+		}
+	case 9:
 	default:
 		return fmt.Errorf("unsupported library version %d", version)
 	}

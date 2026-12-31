@@ -189,7 +189,12 @@ func (s *shell) pageOrAdvance() {
 	if action := s.nextUnread.DefaultAction(); action.IsEnabled() {
 		action.Trigger()
 	} else {
-		s.StatusBar().ShowMessage2("No other unread articles in this view", 1800)
+		// Showing the status bar here changes the viewport height and
+		// makes the last line disappear below the new scroll maximum.
+		view := s.view.Viewport()
+		at := qt.NewQPoint2(view.Width()/3, max(0, view.Height()-3*view.FontMetrics().Height()))
+		defer at.Delete()
+		qt.QToolTip_ShowText4(view.MapToGlobalWithQPoint(at), "No other unread articles in this view", view, view.Rect(), 1800)
 	}
 }
 
@@ -241,8 +246,18 @@ func (s *shell) listKeys() {
 			} else {
 				super(e)
 			}
+		case qt.Key_Space:
+			// A direct key event can bypass the widget shortcut. Do not let
+			// QListWidget move its current index to a hidden row.
+			if e.Modifiers() == qt.NoModifier && !e.IsAutoRepeat() {
+				s.pageOrAdvance()
+			}
 		case qt.Key_Return, qt.Key_Enter:
-			s.selectRow(s.list.CurrentRow())
+			if len(s.bulk.selected) > 1 {
+				s.selectRow(s.list.CurrentRow())
+			} else {
+				s.openPreview()
+			}
 		case qt.Key_J, qt.Key_K, qt.Key_S, qt.Key_M, qt.Key_O, qt.Key_N:
 			// Disabled actions must not fall through to Qt's title search.
 			return

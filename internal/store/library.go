@@ -85,7 +85,8 @@ func updateLibrary(ctx context.Context, tx *sql.Tx, id int64, subs []freshrss.Su
 		return err
 	}
 	for _, sub := range subs {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO feeds(account,id,title,folder,icon_url) VALUES(?,?,?,?,?)", id, sub.ID, sub.Title, sub.Folder, sub.IconURL); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO feeds(account,id,title,folder,icon_url,website_url) VALUES(?,?,?,?,?,?)",
+			id, sub.ID, sub.Title, sub.Folder, sub.IconURL, sub.WebsiteURL); err != nil {
 			return err
 		}
 	}
@@ -167,13 +168,13 @@ func (s *DB) load(ctx context.Context, id int64) (lib Library, err error) {
 	if err = lib.View.restoreLayout(layout, false); err != nil {
 		return lib, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id,title,folder,icon_url FROM feeds WHERE account=? ORDER BY rowid", id)
+	rows, err := tx.QueryContext(ctx, "SELECT id,title,folder,icon_url,website_url FROM feeds WHERE account=? ORDER BY rowid", id)
 	if err != nil {
 		return lib, err
 	}
 	for rows.Next() {
 		var sub freshrss.Subscription
-		if err = rows.Scan(&sub.ID, &sub.Title, &sub.Folder, &sub.IconURL); err != nil {
+		if err = rows.Scan(&sub.ID, &sub.Title, &sub.Folder, &sub.IconURL, &sub.WebsiteURL); err != nil {
 			return lib, err
 		}
 		lib.Subscriptions = append(lib.Subscriptions, sub)

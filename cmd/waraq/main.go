@@ -204,6 +204,7 @@ func showArticle(view *qt.QTextBrowser, a *article) {
 func renderArticle(view *qt.QTextBrowser, a *article, iconSize int, inline reader.InlineImage) {
 	header := reader.Header{
 		Feed: a.feed, Author: a.author, Title: a.name, IconSize: iconSize,
+		WebsiteURL: a.websiteURL, ArticleURL: a.original,
 		Date: a.published.Local().Format("2 Jan 2006, 15:04"),
 	}
 	body, err := reader.RenderArticle(a.html, header, inline)

@@ -62,7 +62,7 @@ func articles(subs []freshrss.Subscription, rows []store.Article) []article {
 		items = append(items, article{
 			id: row.ID, name: row.Title, author: row.Author, feedID: row.FeedID, feed: sub.Title, folder: sub.Folder,
 			positions: row.Positions, readerHTML: row.ReaderHTML, readerText: strings.ToLower(row.ReaderText),
-			html: row.HTML, text: row.Text, original: row.URL, published: time.Unix(row.Published, 0),
+			html: row.HTML, text: row.Text, original: row.URL, websiteURL: sub.WebsiteURL, published: time.Unix(row.Published, 0),
 			read: row.Read, starred: row.Starred,
 		})
 	}

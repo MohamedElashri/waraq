@@ -1,37 +1,81 @@
-# <img src="cmd/waraq/assets/waraq.svg" width="48" alt=""> Waraq
+<h1 align="center">
+  <img src="cmd/waraq/assets/waraq.svg" width="56" align="middle" alt=""> Waraq
+</h1>
+<p align="center"><strong>Your FreshRSS feeds, ready to read offline.</strong></p>
+<p align="center">A native Linux reader built with Go and Qt 6. Free and open source.</p>
+<p align="center">
+  <a href="https://github.com/MohamedElashri/waraq/releases/latest"><img src="https://img.shields.io/github/v/release/MohamedElashri/waraq?label=Download%20stable&amp;style=for-the-badge&amp;color=196f55" alt="Download the latest stable release"></a>
+  <a href="https://ko-fi.com/melashri"><img src="https://img.shields.io/badge/Ko--fi-Leave%20a%20tip-913F51?style=for-the-badge&amp;logo=ko-fi&amp;logoColor=white" alt="Leave a tip on Ko-fi"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/MohamedElashri/waraq/actions/workflows/release.yml?query=branch%3Amain"><img src="https://github.com/MohamedElashri/waraq/actions/workflows/release.yml/badge.svg?branch=main" alt="CI on main"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-196f55" alt="GPL-3.0-or-later license"></a>
+</p>
+<p align="center">
+  <a href="#install">Install</a> &middot;
+  <a href="#quick-start">Quick start</a> &middot;
+  <a href="#looks">Looks</a> &middot;
+  <a href="#build-from-source">Build from source</a> &middot;
+  <a href="https://github.com/MohamedElashri/waraq/releases">Release notes</a>
+</p>
 
-A native [FreshRSS](https://freshrss.org/) reader for Linux, built with Go and Qt 6.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/reader.png">
+    <img src="docs/reader-light.png" width="1000" alt="Waraq showing feed folders, the article list and Listening to the lake open in the reading pane">
+  </picture>
+</p>
 
-[![CI](https://github.com/MohamedElashri/waraq/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/MohamedElashri/waraq/actions/workflows/release.yml)
-[![Leave a tip on Ko-fi](https://img.shields.io/badge/Ko--fi-Leave%20a%20tip-913F51?logo=ko-fi&logoColor=white)](https://ko-fi.com/melashri)
-
-![Waraq in dark mode with feeds, the article list and an open article](docs/reader.png)
-
-Read and search articles offline. Waraq syncs read and starred articles when you reconnect. Reader View loads full articles on request. Remote images are blocked by default.
+Waraq remembers your place in each article. You can search your library,
+star articles and mark them as read offline. Choose **Reconnect** to sync
+your changes with [FreshRSS](https://freshrss.org/).
 
 ## Install
 
-On **Linux x86-64**, install Qt 6 Widgets, the Qt platform plugins, curl and desktop-file-utils. On Ubuntu 24.04 run
+Waraq runs on **Linux x86-64**. On Ubuntu 24.04, install the dependencies first.
 
 ```sh
 sudo apt install curl ca-certificates desktop-file-utils libqt6widgets6t64 qt6-qpa-plugins qt6-wayland
 ```
 
-Run the installer as your regular user. It verifies the latest release tarball against its pinned SHA-256 checksum and installs Waraq under `~/.local`.
+Run the installer as your regular user. It verifies the release tarball's
+SHA-256 checksum and installs Waraq under `~/.local`.
 
 ```sh
 curl -fsSL https://github.com/MohamedElashri/waraq/releases/latest/download/install.sh | sh
 ```
 
-Launch **Waraq** from the desktop menu or run `~/.local/bin/waraq`. Alternatively, download the Ubuntu 24.04 amd64 `.deb` from [Releases](https://github.com/MohamedElashri/waraq/releases/latest) and run `sudo apt install ./waraq_*_amd64.deb` in the download directory.
+Prefer a system package? Download the [Ubuntu 24.04 amd64 .deb](https://github.com/MohamedElashri/waraq/releases/latest)
+and run `sudo apt install ./waraq_*_amd64.deb` in the download directory.
 
 ## Quick start
 
-Enable API access in FreshRSS and sign in with your server URL, username and **API password**, or choose **Try Demo**. Waraq opens your cached library offline. Choose **Reconnect** to sync. The local cache is unencrypted. You can save your sign-in in the desktop keyring.
+Open **Waraq** from the desktop menu or run `~/.local/bin/waraq`. Choose
+**Try Demo** to explore the reader without an account.
 
-Press **Space** to scroll or open the next unread article, **M** to toggle read, **S** to star, **Ctrl+F** to search and **F1** for all shortcuts.
+To sign in, enable API access in FreshRSS and enter your server URL, username
+and **API password**. The desktop keyring can save your sign-in. The local
+article cache is unencrypted.
 
-While signed in, Waraq checks GitHub daily. Use **Menu > Check for Updates** anytime. Curl installs ask before updating and use the new version on restart. Other installs link to the release page.
+| To | Use |
+| --- | --- |
+| Scroll or open the next unread article | **Space** |
+| Toggle read or starred status | **M** or **S** |
+| Search your library | **Ctrl+F** |
+| Load the full article in Reader View | **Ctrl+Shift+R** |
+| Load images for this article (blocked by default) | **Ctrl+I** |
+| Show keyboard shortcuts | **F1** |
+
+Waraq checks GitHub daily while signed in. You can also use **Menu > Check
+for Updates**. If you installed with curl, approve the update and restart
+Waraq. Other installations open the release page.
+
+## Looks
+
+| Find text in Reading Mode | Preview a reader theme |
+| :---: | :---: |
+| [![Reading Mode with the word offline highlighted and a match count](docs/reading-mode.png)](docs/reading-mode.png) | [![Reader Appearance previewing Georgia on a sepia background](docs/appearance.png)](docs/appearance.png) |
+| **F11** to focus on the article, **Ctrl+Shift+F** to find text | **Ctrl+,** to change the font, spacing, width and colors |
 
 ## Build from source
 
@@ -44,5 +88,3 @@ make build
 ```
 
 Use `make check` with golangci-lint v2 to run the tests. Use `make package` with dpkg-dev to build local packages.
-
-[GPL-3.0-or-later](LICENSE)

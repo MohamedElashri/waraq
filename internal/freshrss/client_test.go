@@ -115,3 +115,24 @@ func TestEditNeedsAcknowledgement(t *testing.T) {
 		}
 	}
 }
+
+func TestChangeSubscription(t *testing.T) {
+	for _, action := range []string{"subscribe", "edit", "unsubscribe"} {
+		sub := Subscription{ID: "feed/7", Title: "Journal", Folder: "Science & News"}
+		if action == "subscribe" {
+			sub.ID = "feed/https://example.invalid/rss"
+		}
+		c := &Client{endpoint: endpoint, token: "fixture", transport: fixture(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "POST" || r.URL.Path != "/rss/api/greader.php/reader/api/0/subscription/edit" || r.FormValue("s") != sub.ID || r.FormValue("ac") != action || r.FormValue("T") != "fixture" {
+				t.Fatal("incorrect subscription request")
+			}
+			if action != "unsubscribe" && (r.FormValue("t") != sub.Title || r.FormValue("a") != "user/-/label/"+sub.Folder) {
+				t.Fatal("missing title or category")
+			}
+			writeReply(t, w, "OK")
+		})}
+		if err := c.ChangeSubscription(t.Context(), action, sub); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

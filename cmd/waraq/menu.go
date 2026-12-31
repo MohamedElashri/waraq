@@ -198,6 +198,13 @@ func (s *shell) articleCommands() {
 	s.readLater.SetToolTip("Keep this article on this device")
 	s.readLater.OnTriggered(s.toggleLater)
 	s.articleMenu.AddAction(s.readLater)
+	s.goFeed = qt.NewQAction5("Go to Feed", s.QObject)
+	s.goFeed.OnTriggered(func() {
+		if key := s.sourceKey(); key != "" {
+			s.goToScope(key)
+		}
+	})
+	s.articleMenu.AddAction(s.goFeed)
 	s.articleMenu.AddSeparator()
 	add(s.original, "O")
 	s.articleMenu.AddAction(s.copyLink)

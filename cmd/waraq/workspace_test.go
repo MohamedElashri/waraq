@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 	qt "github.com/mappu/miqt/qt6"
@@ -276,4 +277,36 @@ func checkReadingContinuity(t *testing.T) {
 		t.Fatal("narrow reader did not reclaim space for the article")
 	}
 	v.Close()
+}
+
+func checkSavedSearch(t *testing.T) {
+	s := newShell(nil, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	now := time.Now()
+	v := store.SavedSearch{Name: "Weekly", Scope: "all", Query: "Brief", Filter: store.SearchFilter{Starred: true, Days: 7, ReadOnly: true}}
+	lib := store.Library{ID: 1, View: store.View{Saved: []store.SavedSearch{v}}, Articles: []store.Article{
+		{ID: "a", Title: "Brief", Read: true, Starred: true, Published: now.Unix()},
+		{ID: "b", Title: "Brief", Starred: true, Published: now.Unix()},
+		{ID: "c", Title: "Brief", Read: true, Starred: true, Published: now.AddDate(0, 0, -8).Unix()},
+	}}
+	s.showLibrary(lib)
+	for i := range s.tree.TopLevelItemCount() {
+		if n := s.tree.TopLevelItem(i); n.Text(0) == "Weekly" {
+			s.tree.SetCurrentItem(n)
+		}
+	}
+	if s.bulk.matches != 1 || s.current.id != "a" || s.currentView().Filter != v.Filter {
+		t.Fatal("saved search did not restore its filters")
+	}
+	updated := append(slices.Clone(s.items), article{id: "new", name: "Brief", read: true, starred: true, published: now})
+	s.load(updated)
+	if s.bulk.matches != 2 {
+		t.Fatal("saved results did not refresh")
+	}
+	s.removeSearch(0)
+	s.clearQuery()
+	if len(s.currentView().Saved) != 0 || s.bulk.matches != 4 {
+		t.Fatal("could not clear filters or remove search")
+	}
+	s.Close()
 }

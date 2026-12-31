@@ -45,6 +45,8 @@ type shell struct {
 	searchOptions                  *qt.QMenu
 	searchIcon                     *qt.QAction
 	recentSearches                 []string
+	saved                          []store.SavedSearch
+	advanced                       store.SearchFilter
 	index                          searchIndex
 	recentActions                  [10]*qt.QAction
 	share                          *qt.QMenu
@@ -179,7 +181,7 @@ func (s *shell) checkDay(now time.Time) {
 	}
 	s.day = now
 	s.counts()
-	if s.filters[s.active].key == "today" {
+	if s.filters[s.active].key == "today" || s.advanced.Days > 0 {
 		s.update(false)
 	}
 	s.list.Viewport().Update()
@@ -252,7 +254,16 @@ func (s *shell) sidebar() {
 	tree.OnFocusOutEvent(func(super func(*qt.QFocusEvent), e *qt.QFocusEvent) { super(e); selection(false) })
 	s.populateTree(nil)
 	tree.OnCurrentItemChanged(func(node, _ *qt.QTreeWidgetItem) {
+		if node != nil && node.Type() == 0 && node.Flags()&qt.ItemIsSelectable != 0 {
+			for _, v := range s.saved {
+				if v.Name == node.Text(0) {
+					s.applySearch(v)
+					return
+				}
+			}
+		}
 		if node != nil && node.Type() >= filterType {
+			s.advanced = store.SearchFilter{}
 			s.active = node.Type() - filterType
 			s.unreadOnly.SetChecked(false)
 			s.filterFeeds()
@@ -368,6 +379,14 @@ func (s *shell) populateTree(subs []freshrss.Subscription) {
 	add(nil, "starred", "Starred", func(a *article) bool { return a.starred })
 
 	s.arrangeSmartFeeds()
+	if len(s.saved) > 0 {
+		section("Saved Searches")
+		for _, v := range s.saved {
+			node := qt.NewQTreeWidgetItem4(tree, []string{v.Name})
+			node.SetToolTip(0, html.EscapeString(v.Query))
+			node.SetIcon(0, s.symbol("edit-find"))
+		}
+	}
 	section("Subscriptions")
 	if subs == nil && s.session == nil {
 		seen := map[string]bool{}
@@ -493,6 +512,7 @@ func (s *shell) articleList() {
 		s.unreadOnly.SetToolButtonStyle(qt.ToolButtonIconOnly)
 	}
 	s.unreadOnly.OnClicked(func() {
+		s.advanced.ReadOnly = false
 		s.update(false)
 		if s.list.IsVisible() {
 			s.list.SetFocus()
@@ -693,7 +713,7 @@ func (s *shell) update(keepOpen bool) {
 		a := &s.items[i]
 		keep := keepOpen && a == s.current
 		inScope := filter.match(a) || (keep && filter.key == "unread")
-		show := inScope && (!only || !a.read || keep) &&
+		show := inScope && s.matchesAdvanced(a) && (!only || !a.read || keep) &&
 			(query == "" || results[i].hit)
 		row := s.list.Item(i)
 		row.SetHidden(!show)
@@ -718,7 +738,7 @@ func (s *shell) update(keepOpen bool) {
 	title := fmt.Sprintf("%s  (%d)", filter.node.Text(0), matches)
 	s.updateHeading()
 	s.total.SetText(fmt.Sprintf("%d unread", unread))
-	if query != "" {
+	if query != "" || s.advanced != (store.SearchFilter{}) {
 		if matches == 1 {
 			s.total.SetText("1 result")
 		} else {
@@ -733,7 +753,7 @@ func (s *shell) update(keepOpen bool) {
 	s.heading.SetToolTip(html.EscapeString(title))
 	if matches == 0 {
 		switch {
-		case query != "":
+		case query != "" || s.advanced != (store.SearchFilter{}):
 			s.empty.SetText("No matching articles\nClear the search or try another term.")
 		case only || filter.key == "unread":
 			s.empty.SetText("All caught up\nNo unread articles in this view.")

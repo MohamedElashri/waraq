@@ -7,6 +7,7 @@ import (
 )
 
 type visit struct {
+	filter             store.SearchFilter
 	id, scope, query   string
 	unreadOnly, reader bool
 }
@@ -25,14 +26,14 @@ func (s *shell) currentVisit() *visit {
 	}
 	// A filter can preview the same article in a different timeline.
 	v := &h.visits[h.cursor-1]
-	if v.scope != s.filters[s.active].key || v.query != s.search.Text() || v.unreadOnly != s.unreadOnly.IsChecked() {
+	if v.filter != s.advanced || v.scope != s.filters[s.active].key || v.query != s.search.Text() || v.unreadOnly != s.unreadOnly.IsChecked() {
 		return nil
 	}
 	return v
 }
 
 func (s *shell) recordVisit() {
-	v := visit{id: s.current.id, scope: s.filters[s.active].key, query: s.search.Text(), unreadOnly: s.unreadOnly.IsChecked(), reader: s.full.page.on}
+	v := visit{filter: s.advanced, id: s.current.id, scope: s.filters[s.active].key, query: s.search.Text(), unreadOnly: s.unreadOnly.IsChecked(), reader: s.full.page.on}
 	if current := s.currentVisit(); current != nil {
 		*current = v
 		return
@@ -110,6 +111,7 @@ func (s *shell) revisit(direction int) {
 		// A hidden or removed feed must not trap Back on this visit.
 		s.history.visits[index].scope = "all"
 	}
+	s.advanced = v.filter
 	s.unreadOnly.SetChecked(v.unreadOnly)
 	s.search.BlockSignals(true)
 	s.search.SetText(v.query)

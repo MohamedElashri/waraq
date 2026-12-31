@@ -39,7 +39,7 @@ func (s *shell) stepFeed(delta int) {
 	feeds := make(map[string]bool)
 	for i := range s.items {
 		a := &s.items[i]
-		if !a.read && (query == "" || results[i].hit) {
+		if !a.read && s.matchesAdvanced(a) && (query == "" || results[i].hit) {
 			id := a.feedID
 			if id == "" {
 				id = a.feed

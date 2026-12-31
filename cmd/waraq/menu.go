@@ -171,7 +171,7 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 			s.list.SetFocus()
 			return
 		}
-		s.search.Clear()
+		s.clearQuery()
 		s.list.SetFocus()
 	})
 	bind("Ctrl+=", s.larger.DefaultAction().Trigger)

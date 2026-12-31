@@ -57,7 +57,7 @@ func (s *shell) shortcutHelp() {
 	})
 	group(1, 0, "Application", [][2]string{
 		{"Ctrl+Z", "Undo read or star change"},
-		{"Ctrl+R", "Reconnect, load older articles or retry"},
+		{"Ctrl+R", "Reconnect or retry"},
 		{"F5", "Sync now when signed in"},
 		{"F10", "Application menu"},
 		{"F1", "Keyboard shortcuts"},

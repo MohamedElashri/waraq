@@ -128,7 +128,7 @@ func (s *shell) toolbar(open func(*qt.QUrl) bool) {
 	s.shortcuts(menu, mode, open)
 	s.setupToolbar(bar, menu, []toolbarItem{
 		{"sync", "Sync Now", "connection", s.syncButton},
-		{"refresh", "Reconnect or Load Older Articles", "connection", s.refresh},
+		{"refresh", "Reconnect or Retry", "connection", s.refresh},
 		{"back", "Back", "history", back},
 		{"forward", "Forward", "history", forward},
 		{"previous", "Previous Article", "navigation", s.previous},

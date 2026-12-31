@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -132,7 +133,18 @@ type Page struct {
 }
 
 func (c *Client) ReadingList(ctx context.Context, limit int, continuation string) (Page, error) {
+	return c.ReadingListPage(ctx, limit, continuation, 0, false)
+}
+
+func (c *Client) ReadingListPage(ctx context.Context, limit int, continuation string, since int64, readOnly bool) (Page, error) {
 	query := url.Values{"n": {strconv.Itoa(limit)}}
+	if readOnly {
+		query.Set("it", Read)
+		query.Set("xt", Starred)
+	}
+	if since > 0 {
+		query.Set("ot", strconv.FormatInt(since, 10))
+	}
 	if continuation != "" {
 		query.Set("c", continuation)
 	}
@@ -206,6 +218,9 @@ func (c *Client) SetFlag(ctx context.Context, id, flag string, enabled bool) err
 }
 
 func (c *Client) request(ctx context.Context, path string, form url.Values) ([]byte, error) {
+	// Large history imports can span many requests. Bound each round trip.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	method := http.MethodGet
 	if form != nil {
 		method = http.MethodPost

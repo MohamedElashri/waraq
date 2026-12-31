@@ -291,6 +291,12 @@ func TestReadRetention(t *testing.T) {
 	check(t, db.Append(ctx, lib.ID, items))
 	got, err := db.Restore(ctx)
 	check(t, err)
+	if !slices.Equal(got.Articles, slices.Concat(items, protected)) {
+		t.Fatal("default retention must keep the entire history")
+	}
+	check(t, db.SetHistoryLimit(ctx, HistoryLimit{Count: 1000}))
+	got, err = db.Restore(ctx)
+	check(t, err)
 	if !slices.Equal(got.Articles, slices.Concat(items[:1000], protected)) {
 		t.Fatalf("expected newest 1000 read and three protected articles, got %d articles", len(got.Articles))
 	}

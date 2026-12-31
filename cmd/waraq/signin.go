@@ -17,10 +17,17 @@ import (
 // Only the GUI thread touches widgets or session state. Discard results from
 // cancelled sign-ins and disconnected accounts, including already queued ones.
 func background[T any](ctx context.Context, work func(context.Context) (T, error), done func(T, error)) {
-	go func() {
+	backgroundTask(ctx, func(ctx context.Context) (T, error) {
 		request, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		result, err := work(request)
+		return work(request)
+	}, done)
+}
+
+// Use the session lifetime for paged work with per-request deadlines.
+func backgroundTask[T any](ctx context.Context, work func(context.Context) (T, error), done func(T, error)) {
+	go func() {
+		result, err := work(ctx)
 		if ctx.Err() == nil {
 			mainthread.Start(func() {
 				if ctx.Err() == nil {
@@ -40,11 +47,11 @@ type credentials struct {
 
 type signIn struct {
 	*qt.QDialog
-	address, user, password     *qt.QLineEdit
-	remember                    *qt.QCheckBox
-	message                     *qt.QLabel
-	submit, saved, forget, demo *qt.QPushButton
-	cancel                      context.CancelFunc
+	address, user, password              *qt.QLineEdit
+	remember                             *qt.QCheckBox
+	message                              *qt.QLabel
+	submit, saved, forget, demo, history *qt.QPushButton
+	cancel                               context.CancelFunc
 }
 
 func (s *shell) newSignIn() *signIn {
@@ -88,6 +95,8 @@ func (s *shell) newSignIn() *signIn {
 		b.OnClicked(action)
 		return b
 	}
+	d.history = button(historySummary(s.historyLimit)+"...", s.showHistorySettings)
+	form.AddRow3("Article &history", d.history.QWidget)
 	row := qt.NewQHBoxLayout2()
 	d.saved = button("Use saved sign-in", func() { s.login(true) })
 	d.saved.SetIcon(qt.QIcon_FromTheme("dialog-password"))
@@ -137,7 +146,7 @@ func (s *shell) newSignIn() *signIn {
 }
 
 func (d *signIn) busy(b bool) {
-	for _, widget := range []*qt.QWidget{d.address.QWidget, d.user.QWidget, d.password.QWidget, d.remember.QWidget, d.submit.QWidget, d.saved.QWidget, d.forget.QWidget, d.demo.QWidget} {
+	for _, widget := range []*qt.QWidget{d.address.QWidget, d.user.QWidget, d.password.QWidget, d.remember.QWidget, d.submit.QWidget, d.saved.QWidget, d.forget.QWidget, d.history.QWidget, d.demo.QWidget} {
 		widget.SetEnabled(!b)
 	}
 }
@@ -160,6 +169,7 @@ func (s *shell) showLogin() {
 	}
 	d := s.signIn
 	d.busy(false)
+	d.history.SetText(historySummary(s.historyLimit) + "...")
 	d.demo.SetVisible(!s.IsVisible() && s.session == nil)
 	d.message.SetText("")
 	d.submit.SetText("Sign in")
@@ -206,6 +216,7 @@ func (s *shell) login(saved bool) {
 		}
 	}
 	ctx := d.start("Connecting...")
+	limit := s.historyLimit
 	previous := s.session
 	transport := s.transport
 	background(ctx, func(ctx context.Context) (*session, error) {
@@ -232,15 +243,18 @@ func (s *shell) login(saved bool) {
 			if err != nil {
 				return nil, err
 			}
-			first, err := fetchPage(ctx, client, "")
+			d := newDownload(limit)
+			first, err := d.fetch(ctx, client)
 			if err != nil {
 				return nil, err
 			}
-			next.next = first.next
 			next.initial, err = s.db.Import(ctx, endpoint, input.Username, subs, first.items)
 			if err != nil {
 				return nil, errors.New("could not save the local library")
 			}
+			d.stopAt = next.initial.View.FullHistoryHead
+			d.advance(first)
+			next.download = d
 		}
 		if remember && ctx.Err() == nil {
 			input.Endpoint = endpoint

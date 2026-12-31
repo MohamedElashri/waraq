@@ -45,6 +45,7 @@ func TestReader(t *testing.T) {
 	checkFeedIcons(t)
 	checkMenus(t)
 	checkConnection(t)
+	checkHistoryDownload(t)
 	checkOffline(t)
 	checkSync(t)
 }

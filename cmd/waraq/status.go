@@ -37,6 +37,9 @@ func (s *shell) accountMenu() {
 	s.accountSummary.SetEnabled(false)
 	account.AddAction(s.accountSummary)
 	account.AddSeparator()
+	history := qt.NewQAction5("Article History...", account.QObject)
+	history.OnTriggered(s.showHistorySettings)
+	account.AddAction(history)
 	for _, b := range []*qt.QToolButton{s.syncButton, s.refresh, s.account} {
 		a := b.DefaultAction()
 		s.AddAction(a)

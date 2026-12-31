@@ -189,6 +189,7 @@ func (s *shell) articleCommands() {
 		s.view.AddAction(action)
 		s.articleMenu.AddAction(action)
 	}
+	s.articleMenu.AddAction(s.preview.DefaultAction())
 	add(s.read, "M")
 	add(s.star, "S")
 	s.articleMenu.AddSeparator()

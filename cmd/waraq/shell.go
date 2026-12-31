@@ -55,6 +55,7 @@ type shell struct {
 	libraryPane, listPane          *qt.QWidget
 	previous, next                 *qt.QToolButton
 	nextUnread                     *qt.QToolButton
+	preview                        *qt.QToolButton
 	unreadOnly                     *qt.QToolButton
 	hideReadFeeds                  *qt.QAction
 	total                          *qt.QLabel
@@ -526,12 +527,16 @@ func (s *shell) articleList() {
 	list.SetUniformItemSizes(true)
 	s.styleRows()
 	layout.AddWidget(list.QWidget)
+	s.preview = s.actionTool("Open Article", "Open this article and mark it read (Enter)", qt.QIcon_FromTheme("document-open"), s.openPreview)
+	s.preview.SetToolButtonStyle(qt.ToolButtonTextOnly)
+	s.preview.DefaultAction().SetIconText("Open Preview (Enter)")
+	layout.AddWidget(s.preview.QWidget)
 	list.OnItemSelectionChanged(s.selectionChanged)
 	s.search.OnTextChanged(func(string) { s.update(false) })
 	s.search.OnReturnPressed(func() {
 		s.rememberSearch()
 		list.SetFocus()
-		s.selectRow(list.CurrentRow())
+		s.openPreview()
 	})
 }
 
@@ -812,6 +817,8 @@ func (s *shell) updateActions() {
 	s.findForward.SetEnabled(s.current != nil)
 	s.findBackward.SetEnabled(s.current != nil)
 	a := s.current
+	s.preview.SetVisible(a != nil && !a.read && s.currentVisit() == nil && len(s.bulk.selected) < 2)
+	s.preview.DefaultAction().SetEnabled(!s.bulk.saving && a != nil && len(s.bulk.selected) < 2)
 	s.focusAction.SetEnabled(a != nil)
 	if a == nil {
 		s.focusAction.SetChecked(false)
@@ -852,5 +859,16 @@ func (s *shell) selectRow(row int) {
 		s.update(true)
 	} else {
 		s.change(freshrss.Read, true)
+	}
+}
+
+// Focus can move to a hidden row as Qt changes selection after filtering.
+// An explicit Open must always refer to the displayed preview.
+func (s *shell) openPreview() {
+	for i := range s.items {
+		if &s.items[i] == s.current {
+			s.selectRow(i)
+			return
+		}
 	}
 }

@@ -468,3 +468,28 @@ func checkTimeline(t *testing.T) {
 	}
 	s.Close()
 }
+
+func checkPreview(t *testing.T) {
+	s := newShell([]article{{id: "hidden", name: "Other"}, {id: "only", name: "Long article", html: strings.Repeat("<p>Read on</p>", 80)}}, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	s.search.SetText("Long article")
+	qt.QCoreApplication_ProcessEvents()
+	if s.list.CurrentRow() != 1 {
+		t.Fatal("preview not selected after filtering")
+	}
+	bar := s.view.VerticalScrollBar()
+	bar.SetValue(bar.Maximum())
+	end := bar.Maximum()
+	s.pageOrAdvance()
+	qt.QCoreApplication_ProcessEvents()
+	if !s.preview.IsVisible() || s.current.read || end == 0 || bar.Value() != end || bar.Maximum() != end || s.StatusBar().IsVisible() {
+		t.Fatal("completion changed a preview or moved its last line")
+	}
+	s.list.SetCurrentRow2(0, qt.QItemSelectionModel__NoUpdate)
+	s.preview.Click()
+	if !s.current.read || s.currentVisit() == nil || s.preview.IsVisible() {
+		t.Fatal("open preview did not open the article")
+	}
+	s.Close()
+}

@@ -493,3 +493,24 @@ func checkPreview(t *testing.T) {
 	}
 	s.Close()
 }
+
+func checkFeedNavigation(t *testing.T) {
+	s := newShell([]article{{id: "a", feed: "First", name: "Match"}, {id: "b", feed: "Middle", name: "Other"}, {id: "c", feed: "Last", name: "Match"}}, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	s.search.SetText("match")
+	s.goToScope("feed:First")
+	s.stepFeed(1)
+	if s.current.id != "c" || s.current.read || s.search.Text() != "match" {
+		t.Fatal("unread feed ignored the query or marked its preview read")
+	}
+	s.stepFeed(-1)
+	if s.current.id != "a" || s.current.read {
+		t.Fatal("previous unread feed failed")
+	}
+	s.stepFeed(-1)
+	if s.current.id != "c" {
+		t.Fatal("previous unread feed did not wrap")
+	}
+	s.Close()
+}

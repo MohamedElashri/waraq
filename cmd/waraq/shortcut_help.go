@@ -34,6 +34,8 @@ func (s *shell) shortcutHelp() {
 	}
 	group(0, 0, "Navigation", [][2]string{
 		{"Ctrl+F", "Search articles"},
+		{"Ctrl+K", "Jump to feed or folder"},
+		{"Ctrl+PgUp / PgDown", "Previous or next unread feed"},
 		{"Alt+Down", "Search options while typing"},
 		{"Alt+Left / Right", "Back or forward in history"},
 		{"F9", "Show or hide the library"},

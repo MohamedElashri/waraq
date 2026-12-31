@@ -107,6 +107,7 @@ func (s *shell) connected(next *session) {
 		// Settle the offline controls before measuring saved reading positions.
 		if next.client == nil {
 			s.offlineStatus(len(lib.Articles))
+			s.pendingStatus()
 			s.fitToolbar()
 			s.Layout().Activate()
 		}
@@ -213,6 +214,7 @@ func (s *shell) accountAction() {
 	}
 	s.cancelRequests()
 	s.session = nil
+	s.pendingStatus()
 	s.autoConnect.SetChecked(false)
 	s.autoConnect.SetEnabled(false)
 	s.history = readingHistory{}
@@ -288,6 +290,7 @@ func (s *shell) runNext() {
 		return
 	}
 	s.readerActions()
+	s.pendingStatus()
 	if c.client == nil {
 		s.offlineStatus(len(s.items))
 		return
@@ -335,7 +338,7 @@ func (s *shell) runNext() {
 		s.setStatus("Sync failed. Cached articles available.", true)
 		s.syncButton.DefaultAction().SetText("Retry sync")
 	} else if len(c.pending) > 0 {
-		s.setStatus("Saved locally. Changes sync after one minute.", true)
+		s.pendingStatus()
 	} else if c.unsaved {
 		s.setStatus("Keyring unavailable. Signed in for this session only.", true)
 	} else {
@@ -347,6 +350,7 @@ func (s *shell) runNext() {
 
 func (s *shell) upload(c *session, action store.Edit) {
 	c.busy = true
+	c.pending[0].Cancelable = false
 	s.refresh.DefaultAction().SetEnabled(false)
 	s.setStatus("Syncing changes...", true)
 	client := c.client

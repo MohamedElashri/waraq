@@ -33,6 +33,7 @@ type shell struct {
 	account                        *qt.QToolButton
 	status                         *qt.QLabel
 	accountSummary                 *qt.QAction
+	pendingButton                  *qt.QToolButton
 	autoConnect                    *qt.QAction
 	retryConnect                   *qt.QTimer
 	stopConnect                    context.CancelFunc
@@ -138,7 +139,7 @@ func newShell(items []article, open func(*qt.QUrl) bool) *shell {
 		super(e)
 	})
 	timer := qt.NewQTimer2(s.QObject)
-	timer.OnTimeout(func() { s.checkDay(time.Now()) })
+	timer.OnTimeout(func() { s.checkDay(time.Now()); s.pendingStatus() })
 	timer.Start(1000)
 	s.load(items)
 	s.paneTabOrder()
@@ -305,6 +306,10 @@ func (s *shell) connectionControls() {
 	s.account = s.actionTool("Connect to FreshRSS", "Connect or disconnect your FreshRSS account", qt.QIcon_FromTheme("network-connect"), s.accountAction)
 	s.bulk.undo = s.actionTool("Undo", "Undo last flag change (Ctrl+Z)", qt.QIcon_FromTheme("edit-undo"), s.undoChange)
 	s.bulk.undo.Hide()
+	s.pendingButton = s.actionTool("Pending Changes...", "Review and cancel unsent changes", qt.QIcon_FromTheme("view-refresh"), func() { s.showPending() })
+	s.pendingButton.SetToolButtonStyle(qt.ToolButtonTextOnly)
+	s.pendingButton.Hide()
+	bar.AddPermanentWidget(s.pendingButton.QWidget)
 	bar.AddPermanentWidget(s.bulk.undo.QWidget)
 	s.bulk.undoTimer = qt.NewQTimer2(s.QObject)
 	s.bulk.undoTimer.SetSingleShot(true)

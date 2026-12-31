@@ -60,7 +60,7 @@ article cache is unencrypted.
 
 Read and star changes are saved locally right away. Waraq waits one minute
 before uploading each change, even with **Sync Now**. Reverse it during that
-minute to cancel the upload.
+minute or open **Pending Changes** to cancel unsent edits, including automatic reads.
 
 Waraq downloads all available articles in the background by default. Choose
 **Article History** at sign-in or under **Menu > Account** to limit read history

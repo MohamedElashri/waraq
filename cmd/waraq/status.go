@@ -40,6 +40,7 @@ func (s *shell) accountMenu() {
 	history := qt.NewQAction5("Article History...", account.QObject)
 	history.OnTriggered(s.showHistorySettings)
 	account.AddAction(history)
+	account.AddAction(s.pendingButton.DefaultAction())
 	s.autoConnect = qt.NewQAction5("Reconnect on Startup", account.QObject)
 	s.autoConnect.SetCheckable(true)
 	s.autoConnect.SetEnabled(false)

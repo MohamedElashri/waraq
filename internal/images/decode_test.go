@@ -2,6 +2,7 @@ package images
 
 import (
 	"bytes"
+	"encoding/base64"
 	"image"
 	"image/gif"
 	"image/jpeg"
@@ -35,7 +36,12 @@ func TestDecode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, data := range [][]byte{jpg.Bytes(), pngData.Bytes(), gifData.Bytes()} {
+	// A lossless 23 by 12 WebP, encoded once because Go's WebP package is decoder-only.
+	webp, err := base64.StdEncoding.DecodeString("UklGRjQAAABXRUJQVlA4TCgAAAAvFsACAA9wJPTP/h/Udv5jCYraNmLK4Ojer9BvDwgR/Q8zdoF+zGhG")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range [][]byte{jpg.Bytes(), pngData.Bytes(), gifData.Bytes(), webp} {
 		if got := Decode(data, 23*12); got == nil || got.Bounds() != pic.Bounds() {
 			t.Fatal("expected decoded raster")
 		}

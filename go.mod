@@ -8,6 +8,7 @@ require (
 	github.com/mappu/miqt v0.15.0
 	github.com/mattn/go-sqlite3 v1.14.52
 	github.com/zalando/go-keyring v0.2.9
+	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
 )

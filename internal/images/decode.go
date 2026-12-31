@@ -9,6 +9,8 @@ import (
 	_ "image/png"
 	"net/url"
 	"strings"
+
+	_ "golang.org/x/image/webp"
 )
 
 // Source resolves only against the article's original URL, never a feed's
@@ -44,7 +46,7 @@ func Decode(data []byte, remaining int) *image.RGBA {
 		return nil
 	}
 	cfg, kind, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || (kind != "jpeg" && kind != "png" && kind != "gif") ||
+	if err != nil || (kind != "jpeg" && kind != "png" && kind != "gif" && kind != "webp") ||
 		cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8192 || cfg.Height > 8192 ||
 		cfg.Width*cfg.Height > min(remaining, 8_000_000) {
 		return nil

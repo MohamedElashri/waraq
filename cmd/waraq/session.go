@@ -83,7 +83,8 @@ func (s *shell) connected(next *session) {
 	} else {
 		lib := next.initial
 		next.initial = store.Library{}
-		if s.session != nil && s.session.account == lib.ID {
+		same := s.session != nil && s.session.account == lib.ID
+		if same {
 			lib.View = s.currentView()
 		} else {
 			s.autoConnect.SetEnabled(lib.ID != 0)
@@ -109,12 +110,27 @@ func (s *shell) connected(next *session) {
 			s.fitToolbar()
 			s.Layout().Activate()
 		}
-		s.resetLibrary(next.subs, articles(next.subs, lib.Articles), lib.View)
+		items := articles(next.subs, lib.Articles)
+		if same && next.client != nil {
+			s.pictures.page.stop()
+			// A reconnect is a refresh. Rebuilding the document here would
+			// discard Find, the selection and the reader's scroll anchor.
+			s.refreshTree(next.subs)
+			s.load(items)
+		} else {
+			s.resetLibrary(next.subs, items, lib.View)
+		}
 		if next.client == nil {
 			return
 		}
 	}
 	if s.session.client != nil {
+		p := &s.pictures.page
+		if p.cancel == nil && len(p.loaded) < len(p.urls) {
+			s.loadImages(s.session.imageFeeds[p.feed])
+		} else {
+			s.imageActions()
+		}
 		s.fitToolbar()
 		s.refresh.DefaultAction().SetIcon(s.symbol("view-refresh"))
 		s.refresh.DefaultAction().SetEnabled(false)

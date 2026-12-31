@@ -217,7 +217,11 @@ func checkConnection(t *testing.T) {
 	s.star.Click()
 	deadline := s.session.pending[0].UploadAt
 	s.search.SetText("first")
+	s.unreadOnly.Click()
 	restart()
+	if !s.unreadOnly.IsChecked() {
+		t.Fatal("restart lost unread only")
+	}
 	defer s.Delete()
 	if len(s.session.pending) != 2 || !s.current.starred || s.current.read || s.session.pending[0].UploadAt != deadline {
 		t.Fatal("expected latest pending value per flag")
@@ -238,6 +242,9 @@ func checkConnection(t *testing.T) {
 	}
 	d.saved.Click()
 	wait(func() bool { return s.session.client != nil && !s.session.busy && s.session.syncing == nil })
+	if !s.unreadOnly.IsChecked() {
+		t.Fatal("reconnect lost unread only")
+	}
 	if !s.uploadTimer.IsActive() || len(uploaded) != 0 || s.session.pending[0].UploadAt != deadline {
 		t.Fatal("reconnect changed the upload deadline")
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"maps"
+	"slices"
 
 	qt "github.com/mappu/miqt/qt6"
 
@@ -61,6 +62,12 @@ func (s *shell) currentView() store.View {
 	if s.session != nil {
 		v.FullHistoryHead = s.session.fullHead
 		v.AutoConnect = s.autoConnect.IsChecked()
+		v.UnreadOnly = s.unreadOnly.IsChecked()
+		for _, f := range s.filters {
+			if f.node.ChildCount() > 0 && !f.node.IsExpanded() {
+				v.Collapsed = append(v.Collapsed, f.key)
+			}
+		}
 	}
 	if s.current != nil {
 		v.Article = s.current.id
@@ -93,7 +100,7 @@ func (s *shell) resetLibrary(subs []freshrss.Subscription, items []article, v st
 	s.bulk.selected = nil
 	s.positions = v.Changes
 	s.closeArticleFind()
-	s.unreadOnly.SetChecked(false)
+	s.unreadOnly.SetChecked(v.UnreadOnly)
 	s.full.page.reset(nil)
 	s.resetImages()
 	s.current = nil
@@ -107,6 +114,11 @@ func (s *shell) resetLibrary(subs []freshrss.Subscription, items []article, v st
 	s.populateTree(subs)
 
 	s.selectScope(v.Scope)
+	for _, f := range s.filters {
+		if f.node.ChildCount() > 0 && slices.Contains(v.Collapsed, f.key) {
+			f.node.SetExpanded(false)
+		}
+	}
 	s.search.BlockSignals(true)
 	s.search.SetText(v.Search)
 	s.search.BlockSignals(false)

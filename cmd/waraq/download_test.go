@@ -216,6 +216,9 @@ func checkReconnectFlags(t *testing.T) {
 	s.showLibrary(lib)
 	s.read.Click()
 	deadline := s.session.pending[0].UploadAt
+	s.search.SetText("Older")
+	s.openArticleFind()
+	s.find.entry.SetText("Older")
 	s.refresh.Click()
 	s.signIn.password.SetText("fixture")
 	s.signIn.submit.Click()
@@ -223,6 +226,9 @@ func checkReconnectFlags(t *testing.T) {
 		c := s.session
 		return c.client != nil && !c.busy && c.download == nil && c.syncing == nil
 	})
+	if !s.find.bar.IsVisible() || s.find.entry.Text() != "Older" || s.search.Text() != "Older" {
+		t.Fatal("reconnect reset search or find")
+	}
 	saved, err := db.Restore(t.Context())
 	if err != nil || s.session.syncFailure != nil || s.current.id != old || !s.current.read || !s.current.starred || len(saved.Pending) != 1 || saved.Pending[0].UploadAt != deadline || !saved.Articles[1].Starred || !saved.Articles[1].Read {
 		t.Fatal("reconnect failed to merge the remote star with a delayed local read")

@@ -237,8 +237,10 @@ func (s *shell) articleCommands() {
 		if !s.previewRow(row) {
 			return
 		}
-		s.list.SetCurrentRow2(row, qt.QItemSelectionModel__ClearAndSelect)
-		s.updateActions()
+		// A context preview changes the reader without opening the new
+		// article, so refilter the previously held read row here.
+		s.bulk.selected = nil
+		s.update(true)
 		s.articleMenu.Popup(pos)
 	}
 	keyboard := func() {

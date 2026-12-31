@@ -192,12 +192,12 @@ func checkReadingContinuity(t *testing.T) {
 	bar.SetValue(offset)
 	s.selectRow(7)
 	events()
-	if bar.Value() != offset || s.list.Row(s.list.ItemAt2(0, 0)) != 8 || s.current.id != "7" {
-		t.Fatalf("lost position after removing top row: offset %d want %d", bar.Value(), offset)
+	if bar.Value() != offset || s.list.Row(s.list.ItemAt2(0, 0)) != 7 || s.current.id != "7" || !s.current.read {
+		t.Fatalf("lost position while reading top row: offset %d want %d", bar.Value(), offset)
 	}
 	s.selectRow(3)
 	events()
-	if s.list.VisualItemRect(s.list.Item(8)).Top() != -11 {
+	if !s.list.Item(7).IsHidden() || s.list.Item(3).IsHidden() || s.list.VisualItemRect(s.list.Item(8)).Top() != -11 {
 		t.Fatal("removing an earlier row shifted visible content")
 	}
 	resets := 0
@@ -210,10 +210,30 @@ func checkReadingContinuity(t *testing.T) {
 		t.Fatal("flag refresh rebuilt the model or lost accessibility state")
 	}
 	s.markAllRead()
-	if !s.empty.IsVisible() || !strings.Contains(s.empty.Text(), "caught up") || s.current == nil {
-		t.Fatal("missing caught-up message or lost article")
+	if s.empty.IsVisible() || s.list.CurrentRow() != 3 || s.bulk.unread != 0 || s.bulk.matches != 1 || s.current == nil {
+		t.Fatal("Mark All Read must keep just the current article in Unread")
 	}
 	current := s.current
+	s.focusAction.SetChecked(true)
+	s.focusAction.SetChecked(false)
+	events()
+	if !s.list.HasFocus() || s.current != current || s.list.CurrentRow() != 3 {
+		t.Fatal("exiting reading mode lost the last selected article")
+	}
+	s.tree.SetCurrentItem(s.filters[0].node)
+	s.tree.SetCurrentItem(s.filters[2].node)
+	if !s.empty.IsVisible() || !strings.Contains(s.empty.Text(), "caught up") || s.current != nil {
+		t.Fatal("returning to Unread should show the caught-up message")
+	}
+	// Unstarring the last starred article still leaves the reader open
+	// with an empty timeline. Reading mode must return focus to the reader.
+	s.tree.SetCurrentItem(s.filters[3].node)
+	s.star.Click()
+	events()
+	if !s.empty.IsVisible() || s.current == nil || s.current.id != "8" {
+		t.Fatal("unstarring the last article should keep only the reader open")
+	}
+	current = s.current
 	s.focusAction.SetChecked(true)
 	s.focusAction.SetChecked(false)
 	events()

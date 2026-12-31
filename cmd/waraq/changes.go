@@ -167,8 +167,9 @@ func (s *shell) commitChange(change flagChange, source changeSource) {
 		}
 		s.update(true)
 		// If the top row left Unread, let the next row take its place.
-		// Otherwise keep the same article at the same pixel offset.
-		if top != nil && before != b.matches && s.list.IsVisible() {
+		// Selecting a partially visible top row can also make Qt scroll
+		// it into view even when no rows were removed.
+		if top != nil && s.list.IsVisible() && (before != b.matches || top.IsSelected()) {
 			s.list.DoItemsLayout()
 			if !top.IsHidden() {
 				y = scroll.Value() + s.list.VisualItemRect(top).Top() - offset

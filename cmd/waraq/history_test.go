@@ -64,7 +64,7 @@ func checkReadingHistory(t *testing.T) {
 	s.selectScope("unread")
 	s.search.SetText("first")
 	s.selectRow(0)
-	if !s.list.Item(0).IsHidden() || !s.current.read || s.back.IsEnabled() {
+	if s.list.Item(0).IsHidden() || s.list.CurrentRow() != 0 || !s.current.read || s.back.IsEnabled() {
 		t.Fatal("opening the first article recorded a preview")
 	}
 	bar.SetValue(165)
@@ -79,7 +79,7 @@ func checkReadingHistory(t *testing.T) {
 	s.view.SetFocus()
 	qt.QCoreApplication_ProcessEvents()
 	key(qt.Key_Left)
-	if s.current.id != "a" || !s.full.page.on || bar.Value() != 340 || s.filters[s.active].key != "unread" || s.search.Text() != "first" || s.list.CurrentRow() != -1 || s.back.IsEnabled() || !s.forward.IsEnabled() {
+	if s.current.id != "a" || !s.full.page.on || bar.Value() != 340 || s.filters[s.active].key != "unread" || s.search.Text() != "first" || s.list.CurrentRow() != 0 || s.list.Item(0).IsHidden() || s.back.IsEnabled() || !s.forward.IsEnabled() {
 		t.Fatalf("Back lost visit: id=%s mode=%v offset=%d search=%q", s.current.id, s.full.page.on, bar.Value(), s.search.Text())
 	}
 	s.openArticleFind()

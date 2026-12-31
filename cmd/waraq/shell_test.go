@@ -155,12 +155,13 @@ func checkShell(t *testing.T) {
 	visible("arrival", "offline", "lake", "paging", "ferry", "html")
 	s.list.ItemClicked(s.list.Item(2))
 	events()
-	visible("arrival", "offline", "paging", "ferry", "html")
-	if s.list.CurrentRow() != -1 || s.current.id != "lake" || !s.current.read || !strings.Contains(s.view.ToPlainText(), "Listening to the lake") {
-		t.Fatal("leaving Unread should keep the selected article open")
+	visible("arrival", "offline", "lake", "paging", "ferry", "html")
+	if s.list.CurrentRow() != 2 || s.total.Text() != "5 unread" || s.current.id != "lake" || !s.current.read || !strings.Contains(s.view.ToPlainText(), "Listening to the lake") {
+		t.Fatal("the open read article should stay selected without inflating the unread count")
 	}
 	key(s.list.QWidget, qt.Key_Down)
-	if s.current.id != "paging" || !s.current.read {
+	visible("arrival", "offline", "paging", "ferry", "html")
+	if s.current.id != "paging" || !s.current.read || s.list.CurrentRow() != 3 {
 		t.Fatal("Down skipped the next unread article")
 	}
 	s.Resize(850, 590)
@@ -342,12 +343,21 @@ func checkMenus(t *testing.T) {
 	}
 	press(qt.Key_Escape, qt.NoModifier, "")
 
+	s.tree.SetCurrentItem(s.filters[2].node)
+	s.selectRow(0)
+	events()
+	if s.list.Item(0).IsHidden() || !s.items[0].read {
+		t.Fatal("opening an unread article should keep its row visible")
+	}
 	pos := s.list.VisualItemRect(s.list.Item(1)).Center()
 	viewport := s.list.Viewport()
 	context := qt.NewQContextMenuEvent(qt.QContextMenuEvent__Mouse, pos, viewport.MapToGlobalWithQPoint(pos))
 	defer context.Delete()
 	qt.QCoreApplication_SendEvent(viewport.QObject, context.QEvent)
 	events()
+	if !s.list.Item(0).IsHidden() || s.list.CurrentRow() != 1 {
+		t.Fatal("context preview kept the previous read row in Unread")
+	}
 	if !s.articleMenu.IsVisible() || s.current.id != "lake" || s.current.read || s.copyLink.IsEnabled() || s.original.IsEnabled() {
 		t.Fatal("context menu must preview target and disable unavailable links")
 	}
@@ -447,12 +457,13 @@ func checkTimeline(t *testing.T) {
 	s.view.SetFocus()
 	scroll.SetValue(scroll.Maximum())
 	press(qt.Key_Space)
-	if s.current.id != "ferry" || !s.current.read || !s.list.Item(4).IsHidden() || s.list.CurrentRow() != -1 {
+	if s.current.id != "ferry" || !s.current.read || s.list.Item(4).IsHidden() || s.list.CurrentRow() != 4 {
 		t.Fatal("Space did not open the next unread at the end of the document")
 	}
 	press(qt.Key_N)
-	if s.current.id != "lake" || !s.current.read || s.nextUnread.IsEnabled() || !s.empty.IsVisible() {
-		t.Fatal("last unread should remain open in the empty view")
+	if s.current.id != "lake" || !s.current.read || s.nextUnread.IsEnabled() || s.empty.IsVisible() ||
+		s.list.CurrentRow() != 1 || !s.list.Item(4).IsHidden() || s.total.Text() != "All read" {
+		t.Fatal("only the final open row should remain after exhausting unread articles")
 	}
 	s.hideReadFeeds.SetChecked(true)
 	if node("folder:Outdoors").IsHidden() || !node("feed:Field Notes").IsHidden() {

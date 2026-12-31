@@ -94,3 +94,39 @@ func checkArticleFind(t *testing.T) {
 	}
 	s.Close()
 }
+
+func checkMixedArticle(t *testing.T) {
+	t.Helper()
+	const body = `<article dir="RTL"><p>QML 2: تَجْرِبَةٌ جَدِيدَةٌ.</p>
+<p dir="auto">English text. هُنَا</p>
+<p dir="auto"><bdi>Linux 6.8</bdi> أَخْبَارٌ عَنِ الإِصْدَارِ</p></article>
+<p>اُكْتُبْ <code>go test ./...</code> ثُمَّ <span dir="ltr">Qt (beta)</span>.</p>`
+	s := newShell([]article{{id: "rtl", name: "2026: وَرَقٌ", html: body}}, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	qt.QCoreApplication_ProcessEvents()
+	for phrase, dir := range map[string]qt.LayoutDirection{
+		"QML 2": qt.RightToLeft, "English text": qt.LeftToRight,
+		"Linux 6.8": qt.RightToLeft, "اُكْتُبْ": qt.RightToLeft,
+	} {
+		cursor := s.view.Document().Find(phrase)
+		defer releaseCursor(cursor)
+		if cursor.IsNull() || cursor.Block().TextDirection() != dir {
+			t.Errorf("unexpected direction or missing text for %q", phrase)
+		}
+	}
+	s.openArticleFind()
+	for _, phrase := range []string{"go test ./...", "اُكْتُبْ go test ./... ثُمَّ", "ثُمَّ Qt (beta).", "أَخْبَارٌ"} {
+		s.find.entry.SetText(phrase)
+		cursor := s.view.TextCursor()
+		defer releaseCursor(cursor)
+		if got := withoutIsolates(cursor.SelectedText()); got != phrase {
+			t.Fatalf("found %q, want %q", got, phrase)
+		}
+		s.view.Copy()
+		if got := qt.QGuiApplication_Clipboard().Text(); got != phrase {
+			t.Fatalf("copied %q, want %q", got, phrase)
+		}
+	}
+	s.Close()
+}

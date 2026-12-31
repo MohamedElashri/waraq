@@ -4,6 +4,7 @@ import (
 	"hash/crc32"
 	"runtime"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	qt "github.com/mappu/miqt/qt6"
@@ -16,11 +17,15 @@ func (s *shell) rowHeight() int {
 	defer headline.Delete()
 	fm := qt.NewQFontMetrics(headline)
 	defer fm.Delete()
+	return s.rowLineCount()*fm.Height() + 2*s.rowPadding()
+}
+
+func (s *shell) rowLineCount() int {
 	lines := 2 + s.timeline.Excerpts
 	if s.workspace.Layout == stacked {
 		lines-- // Source and time share the headline row.
 	}
-	return lines*fm.Height() + 2*s.rowPadding()
+	return lines
 }
 
 func (s *shell) rowPadding() int {
@@ -45,7 +50,26 @@ func rowText(text string) string {
 	for end > 0 && !utf8.RuneStart(text[end]) {
 		end--
 	}
+	// If the cut lands inside a vocalized letter, omit the whole cluster.
+	for end > 0 {
+		r, _ := utf8.DecodeRuneInString(text[end:])
+		if !unicode.IsMark(r) {
+			break
+		}
+		_, size := utf8.DecodeLastRuneInString(text[:end])
+		end -= size
+	}
 	return text[:end] + "\u2026"
+}
+
+// Choose the base direction before wrapping. A continuation that starts
+// with a Latin name or a number still belongs to the same paragraph.
+func rowTextFlags(text string) int {
+	flags := int(qt.AlignAbsolute|qt.AlignVCenter) | int(qt.TextSingleLine)
+	if reader.IsRTL(text) {
+		return flags | int(qt.AlignRight) | int(qt.TextForceRightToLeft)
+	}
+	return flags | int(qt.AlignLeft) | int(qt.TextForceLeftToRight)
 }
 
 // A local monogram gives each feed an identity without contacting its site.
@@ -187,6 +211,22 @@ func (s *shell) styleRows() {
 		}
 		p.Restore()
 		x, y := r.X()+line, r.Y()+pad
+		title, source := rowText(a.name), rowText(a.feed)
+		var preview string
+		if s.timeline.Excerpts > 0 {
+			preview = rowText(reader.Preview(a.text, a.feed, a.name, a.author, a.published))
+		}
+		// Give combining marks room between baselines by sharing the outer
+		// padding. Row heights stay uniform even with taller fallback fonts.
+		pitch := line
+		if strings.ContainsFunc(title, unicode.IsMark) || strings.ContainsFunc(preview, unicode.IsMark) ||
+			strings.ContainsFunc(source, unicode.IsMark) {
+			lines := s.rowLineCount()
+			extra := max(0, pad-gap-2) / (lines + 1)
+			pitch += extra
+			// Leave room above the headline for the inset focus ring.
+			y = r.Y() + max(gap+2+line/5, pad-(lines-1)*extra/2)
+		}
 		if !a.read {
 			p.Save()
 			p.SetRenderHint(qt.QPainter__Antialiasing)
@@ -209,12 +249,16 @@ func (s *shell) styleRows() {
 			x += size + line/2
 		}
 		width := r.Width() - (x - r.X()) - line*3/4
-		draw := func(text string, left, top, w int) {
+		draw := func(text string, left, top, w, flags int) {
 			if w <= 0 {
 				return
 			}
-			flags := int(qt.AlignVCenter|qt.AlignLeft) | int(qt.TextSingleLine)
-			p.DrawText7(left, top, w, line, flags, p.FontMetrics().ElidedText(rowText(text), qt.ElideRight, w))
+			if flags&int(qt.TextForceRightToLeft) != 0 {
+				text = reader.IsolateRanges(text)
+			}
+			// Keep the horizontal clip, but let the row clip tall glyphs
+			// instead of cutting vowel marks at the desktop font's line box.
+			p.DrawText7(left, top-line, w, 3*line, flags, p.FontMetrics().ElidedText(text, qt.ElideRight, w))
 		}
 		when := a.published.Local().Format("2 Jan")
 		if sameDay(a.published, s.day) {
@@ -229,12 +273,12 @@ func (s *shell) styleRows() {
 		p.SetPen(secondary)
 		p.SetFont(meta)
 		stamp := min(width, p.FontMetrics().HorizontalAdvance(when)+2)
-		metaY, sourceWidth := y+(1+s.timeline.Excerpts)*line, width-stamp-line/2
+		metaY, sourceWidth := y+(1+s.timeline.Excerpts)*pitch, width-stamp-line/2
 		if s.workspace.Layout == stacked {
 			metaY, sourceWidth = y, min(10*line, width/4)
 		}
-		draw(when, x+width-stamp, metaY, stamp)
-		draw(a.feed, x, metaY, sourceWidth)
+		draw(when, x+width-stamp, metaY, stamp, rowTextFlags(when))
+		draw(source, x, metaY, sourceWidth, rowTextFlags(source))
 		if s.workspace.Layout == stacked {
 			x += sourceWidth + line/2
 			width -= sourceWidth + stamp + line
@@ -243,20 +287,20 @@ func (s *shell) styleRows() {
 		p.SetFont(titleFont)
 		// Long headlines can borrow up to two preview lines.
 		remaining := 1 + s.timeline.Excerpts
-		for _, title := range rowLines(p.FontMetrics(), a.name, width, remaining) {
-			draw(title, x, y, width)
-			y += line
-			remaining--
+		drawLines := func(text string) {
+			flags := rowTextFlags(text)
+			for _, part := range rowLines(p.FontMetrics(), text, width, remaining) {
+				draw(part, x, y, width, flags)
+				y += pitch
+				remaining--
+			}
 		}
+		drawLines(title)
 		if remaining > 0 {
 			meta.SetWeight(font.Weight())
 			p.SetFont(meta)
 			p.SetPen(secondary)
-			preview := reader.Preview(a.text, a.feed, a.name, a.author, a.published)
-			for _, first := range rowLines(p.FontMetrics(), preview, width, remaining) {
-				draw(first, x, y, width)
-				y += line
-			}
+			drawLines(preview)
 		}
 	})
 }

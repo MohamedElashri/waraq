@@ -108,6 +108,7 @@ func (s *shell) newSignIn() *signIn {
 				d.message.SetText("Could not access the desktop keyring.")
 				return
 			}
+			s.autoConnect.SetChecked(false)
 			d.message.SetText("No saved sign-in.")
 		})
 	})
@@ -163,6 +164,7 @@ func (d *signIn) start(message string) context.Context {
 }
 
 func (s *shell) showLogin() {
+	s.stopReconnect()
 	if s.bulk.saving {
 		s.StatusBar().ShowMessage2("Saving changes locally. Try again in a moment.", 2500)
 		return
@@ -221,9 +223,10 @@ func (s *shell) login(saved bool) {
 	transport := s.transport
 	background(ctx, func(ctx context.Context) (*session, error) {
 		if saved {
-			raw, err := keyring.Get(keyringService, keyringAccount)
-			if err != nil || json.Unmarshal([]byte(raw), &input) != nil || input.Username == "" || input.Password == "" {
-				return nil, errSaved
+			var err error
+			input, err = savedCredentials()
+			if err != nil {
+				return nil, err
 			}
 		}
 		endpoint, err := freshrss.Endpoint(input.Endpoint)
@@ -294,5 +297,64 @@ func (s *shell) login(saved bool) {
 		}
 		s.connected(next)
 		d.Accept()
+	})
+}
+
+func savedCredentials() (credentials, error) {
+	var input credentials
+	raw, err := keyring.Get(keyringService, keyringAccount)
+	if err != nil || json.Unmarshal([]byte(raw), &input) != nil || input.Username == "" || input.Password == "" {
+		return credentials{}, errSaved
+	}
+	return input, nil
+}
+
+func (s *shell) stopReconnect() {
+	s.retryConnect.Stop()
+	if s.stopConnect != nil {
+		s.stopConnect()
+		s.stopConnect = nil
+	}
+}
+
+// Keep the restored session alive. Edits made while the keyring or network
+// is slow must still belong to the same upload queue when login finishes.
+func (s *shell) reconnectSaved() {
+	c := s.session
+	if c == nil || c.client != nil || !s.autoConnect.IsChecked() {
+		return
+	}
+	s.stopReconnect()
+	ctx, cancel := context.WithCancel(c.ctx)
+	s.stopConnect = cancel
+	transport := s.transport
+	s.setStatus("Reconnecting to FreshRSS...", true)
+	background(ctx, func(ctx context.Context) (*freshrss.Client, error) {
+		input, err := savedCredentials()
+		if err != nil {
+			return nil, err
+		}
+		endpoint, err := freshrss.Endpoint(input.Endpoint)
+		if err != nil || endpoint != c.endpoint || input.Username != c.user {
+			return nil, errSaved
+		}
+		return freshrss.Login(ctx, transport, endpoint, c.user, input.Password)
+	}, func(client *freshrss.Client, err error) {
+		s.stopReconnect()
+		if err != nil {
+			if errors.Is(err, freshrss.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
+				s.setStatus("Offline. Retrying in one minute.", true)
+				s.retryConnect.Start(int(time.Minute.Milliseconds()))
+			} else {
+				s.setStatus("Offline. Reconnect to check your saved sign-in.", true)
+			}
+			return
+		}
+		c.client = client
+		s.connected(&session{client: client})
+		s.syncNow()
+		if c.syncing != nil {
+			c.syncing.resume = c.fullHead == ""
+		}
 	})
 }

@@ -54,7 +54,8 @@ Open **Waraq** from the desktop menu or run `~/.local/bin/waraq`. Choose
 **Try Demo** to explore the reader without an account.
 
 To sign in, enable API access in FreshRSS and enter your server URL, username
-and **API password**. The desktop keyring can save your sign-in. The local
+and **API password**. Save your sign-in in the desktop keyring to use
+**Account > Reconnect on Startup**. Otherwise Waraq starts offline. The local
 article cache is unencrypted.
 
 Read and star changes are saved locally right away. Waraq waits one minute

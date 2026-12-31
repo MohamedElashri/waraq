@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Waraq</title>
+  <path fill="#123d49" d="M22 18h66a9 9 0 0 1 9 9v85a9 9 0 0 1-9 9H22a9 9 0 0 1-9-9V27a9 9 0 0 1 9-9Z"/>
+  <path fill="#198578" d="M22 14h66a9 9 0 0 1 9 9v85a9 9 0 0 1-9 9H22a9 9 0 0 1-9-9V23a9 9 0 0 1 9-9Z"/>
+  <path fill="#fbf8e9" stroke="#123d49" stroke-width="4" stroke-linejoin="round" d="M36 7h48l30 30v63a9 9 0 0 1-9 9H36a9 9 0 0 1-9-9V16a9 9 0 0 1 9-9Z"/>
+  <path fill="#9ad7c8" stroke="#123d49" stroke-width="4" stroke-linejoin="round" d="M84 7v23a7 7 0 0 0 7 7h23Z"/>
+  <g fill="none" stroke="#e35a22" stroke-linecap="round" stroke-width="9">
+    <path d="M48 30a44 44 0 0 1 44 44M48 47a27 27 0 0 1 27 27"/>
+  </g>
+  <circle cx="51" cy="71" r="7" fill="#e35a22"/>
+  <path stroke="#198578" stroke-linecap="round" stroke-width="7" d="M48 92h46"/>
+</svg>

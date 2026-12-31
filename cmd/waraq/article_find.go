@@ -1,0 +1,178 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf16"
+
+	qt "github.com/mappu/miqt/qt6"
+)
+
+type articleFind struct {
+	bar            *qt.QWidget
+	entry          *qt.QLineEdit
+	count          *qt.QLabel
+	previous, next *qt.QToolButton
+	starts         []int
+	index, length  int
+}
+
+func (s *shell) setupArticleFind(layout *qt.QVBoxLayout) {
+	f := &s.find
+	f.bar = qt.NewQWidget2()
+	line := qt.NewQHBoxLayout(f.bar)
+	unit := s.FontMetrics().Height()
+	line.SetContentsMargins(unit/2, unit/4, unit/2, unit/4)
+	line.SetSpacing(unit / 4)
+	f.entry = qt.NewQLineEdit2()
+	f.entry.SetAccessibleName("Find in article")
+	f.entry.SetPlaceholderText("Find in article")
+	f.entry.SetClearButtonEnabled(true)
+	f.entry.SetMinimumHeight(2 * unit)
+	f.entry.SetToolTip("Enter for next match, Shift+Enter for previous")
+	line.AddWidget2(f.entry.QWidget, 1)
+	f.count = qt.NewQLabel2()
+	line.AddWidget(f.count.QWidget)
+	button := func(name, tip, icon string, fallback qt.QStyle__StandardPixmap, click func()) *qt.QToolButton {
+		b := tool(name, tip, s.icon(icon, fallback))
+		b.SetAccessibleName(name)
+		b.SetToolButtonStyle(qt.ToolButtonIconOnly)
+		b.OnClicked(click)
+		line.AddWidget(b.QWidget)
+		return b
+	}
+	f.previous = button("Previous Match", "Previous match (Shift+F3)", "go-up", qt.QStyle__SP_ArrowUp, func() { s.findNext(true) })
+	f.next = button("Next Match", "Next match (F3)", "go-down", qt.QStyle__SP_ArrowDown, func() { s.findNext(false) })
+	f.previous.SetArrowType(qt.UpArrow)
+	f.next.SetArrowType(qt.DownArrow)
+	button("Close Find", "Close find (Escape)", "window-close", qt.QStyle__SP_TitleBarCloseButton, s.closeArticleFind)
+	f.entry.OnTextChanged(func(string) {
+		f.index = 0
+		s.searchArticle()
+	})
+	f.entry.OnKeyPressEvent(func(super func(*qt.QKeyEvent), e *qt.QKeyEvent) {
+		if e.Key() == int(qt.Key_Return) || e.Key() == int(qt.Key_Enter) {
+			s.findNext(e.Modifiers()&qt.ShiftModifier != 0)
+			return
+		}
+		super(e)
+	})
+	layout.AddWidget(f.bar)
+	f.bar.Hide()
+}
+
+func (s *shell) openArticleFind() {
+	if s.current == nil {
+		return
+	}
+	f := &s.find
+	if f.bar.IsHidden() {
+		f.bar.Show()
+		s.searchArticle()
+	}
+	f.entry.SetFocus()
+	f.entry.SelectAll()
+}
+
+func (s *shell) closeArticleFind() {
+	f := &s.find
+	if f.bar.IsHidden() {
+		return
+	}
+	focus := qt.QApplication_FocusWidget()
+	if focus != nil && f.bar.IsAncestorOf(focus) {
+		s.view.SetFocus()
+	}
+	f.entry.Clear()
+	f.bar.Hide()
+	// Settle the viewport before recording or restoring reading positions.
+	f.bar.ParentWidget().Layout().Activate()
+}
+
+func (s *shell) refreshArticleFind() {
+	if s.find.bar.IsHidden() {
+		return
+	}
+	scroll := s.view.VerticalScrollBar()
+	position := scroll.Value()
+	s.searchArticle()
+	scroll.SetValue(position)
+}
+
+// QTextCursor positions count UTF-16 code units, not bytes or runes.
+func cursorLength(text string) int {
+	n := 0
+	for _, r := range text {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+func (s *shell) searchArticle() {
+	f := &s.find
+	query := strings.ToLower(f.entry.Text())
+	f.starts = nil
+	if query != "" {
+		f.length = cursorLength(query)
+		text := strings.ToLower(s.view.ToPlainText())
+		pos := 0
+		for {
+			before, rest, found := strings.Cut(text, query)
+			if !found {
+				break
+			}
+			pos += cursorLength(before)
+			f.starts = append(f.starts, pos)
+			pos += f.length
+			text = rest
+		}
+	}
+	f.next.SetEnabled(len(f.starts) > 0)
+	f.previous.SetEnabled(len(f.starts) > 0)
+	if len(f.starts) > 0 {
+		f.index = min(f.index, len(f.starts)-1)
+		s.showArticleMatch()
+		return
+	}
+	f.count.SetText("")
+	if query != "" {
+		f.count.SetText("No matches")
+	}
+	cursor := s.view.TextCursor()
+	if cursor.HasSelection() {
+		scroll := s.view.VerticalScrollBar()
+		position := scroll.Value()
+		cursor.ClearSelection()
+		s.view.SetTextCursor(cursor)
+		scroll.SetValue(position)
+	}
+}
+
+func (s *shell) findNext(backward bool) {
+	f := &s.find
+	if f.bar.IsHidden() {
+		s.openArticleFind()
+		return
+	}
+	n := len(f.starts)
+	if n == 0 {
+		return
+	}
+	delta := 1
+	if backward {
+		delta = -1
+	}
+	f.index = (f.index + delta + n) % n
+	s.showArticleMatch()
+}
+
+func (s *shell) showArticleMatch() {
+	f := &s.find
+	start := f.starts[f.index]
+	cursor := s.view.TextCursor()
+	cursor.SetPosition(start)
+	cursor.SetPosition2(start+f.length, qt.QTextCursor__KeepAnchor)
+	s.view.SetTextCursor(cursor)
+	s.view.EnsureCursorVisible()
+	f.count.SetText(fmt.Sprintf("%d of %d", f.index+1, len(f.starts)))
+}

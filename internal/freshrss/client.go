@@ -1,0 +1,254 @@
+// Package freshrss implements the Google Reader operations used by Waraq.
+package freshrss
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+const (
+	api       = "/reader/api/0/"
+	loginPath = "/accounts/ClientLogin"
+)
+
+var ErrAuth = errors.New("FreshRSS rejected the credentials or session")
+
+// Endpoint accepts an installation URL or the API address shown in FreshRSS.
+func Endpoint(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") {
+		return "", errors.New("enter a FreshRSS URL without credentials, query or fragment")
+	}
+	ip, _ := netip.ParseAddr(u.Hostname())
+	loopback := ip.IsLoopback() || strings.EqualFold(u.Hostname(), "localhost")
+	if u.Scheme != "https" && (u.Scheme != "http" || !loopback) {
+		return "", errors.New("use HTTPS for FreshRSS outside localhost")
+	}
+	base := strings.TrimRight(u.String(), "/")
+	if !strings.HasSuffix(base, "/greader.php") {
+		base += "/api/greader.php"
+	}
+	return base, nil
+}
+
+type Client struct {
+	endpoint    string
+	transport   http.RoundTripper
+	auth, token string
+}
+
+// Login keeps both session values in memory.
+func Login(ctx context.Context, transport http.RoundTripper, endpoint, user, password string) (*Client, error) {
+	endpoint, err := Endpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	c := &Client{endpoint: endpoint, transport: transport}
+	body, err := c.request(ctx, loginPath, url.Values{"Email": {user}, "Passwd": {password}})
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		if auth, ok := strings.CutPrefix(line, "Auth="); ok {
+			c.auth = strings.TrimSpace(auth)
+			break
+		}
+	}
+	if c.auth == "" {
+		return nil, ErrAuth
+	}
+
+	body, err = c.request(ctx, api+"token", nil)
+	if err != nil {
+		return nil, err
+	}
+	c.token = strings.TrimSpace(string(body))
+	if c.token == "" {
+		return nil, errors.New("FreshRSS returned an empty edit token")
+	}
+	return c, nil
+}
+
+type Subscription struct {
+	ID, Title, Folder, IconURL string
+}
+
+func (c *Client) Subscriptions(ctx context.Context) ([]Subscription, error) {
+	body, err := c.request(ctx, api+"subscription/list?output=json", nil)
+	if err != nil {
+		return nil, err
+	}
+	var data struct {
+		Subscriptions []struct {
+			ID, Title  string
+			IconURL    any
+			Categories []struct{ Label string }
+		}
+	}
+	if json.Unmarshal(body, &data) != nil || data.Subscriptions == nil {
+		return nil, errors.New("invalid FreshRSS subscription list")
+	}
+	subs := make([]Subscription, 0, len(data.Subscriptions))
+	for _, entry := range data.Subscriptions {
+		if entry.ID == "" {
+			return nil, errors.New("missing FreshRSS feed ID")
+		}
+		// Optional icon metadata must not prevent a subscription refresh.
+		icon, _ := entry.IconURL.(string)
+		sub := Subscription{ID: entry.ID, Title: entry.Title, IconURL: c.iconURL(icon)}
+		// FreshRSS assigns each feed to a single folder.
+		if len(entry.Categories) > 0 {
+			sub.Folder = entry.Categories[0].Label
+		}
+		subs = append(subs, sub)
+	}
+	return subs, nil
+}
+
+type Item struct {
+	ID, Title, Author string
+	FeedID, FeedTitle string
+	HTML, URL         string
+	Published         int64 // Unix seconds
+	Categories        []string
+}
+
+type Page struct {
+	Items        []Item
+	Continuation string
+}
+
+func (c *Client) ReadingList(ctx context.Context, limit int, continuation string) (Page, error) {
+	query := url.Values{"n": {strconv.Itoa(limit)}}
+	if continuation != "" {
+		query.Set("c", continuation)
+	}
+	body, err := c.request(ctx, api+"stream/contents/reading-list?"+query.Encode(), nil)
+	if err != nil {
+		return Page{}, err
+	}
+	return decodePage(body)
+}
+
+func decodePage(body []byte) (Page, error) {
+	var data struct {
+		Items []struct {
+			ID, Title, Author    string
+			Origin               struct{ StreamID, Title string }
+			Summary, Content     struct{ Content string }
+			Canonical, Alternate []struct{ Href string }
+			Published            int64
+			Categories           []string
+		}
+		Continuation string
+	}
+	if json.Unmarshal(body, &data) != nil || data.Items == nil {
+		return Page{}, errors.New("invalid FreshRSS article list")
+	}
+	page := Page{Items: make([]Item, 0, len(data.Items)), Continuation: data.Continuation}
+	for _, entry := range data.Items {
+		if entry.ID == "" {
+			return Page{}, errors.New("missing FreshRSS article ID")
+		}
+		item := Item{
+			ID: entry.ID, Title: entry.Title, Author: entry.Author, Published: entry.Published,
+			FeedID: entry.Origin.StreamID, FeedTitle: entry.Origin.Title,
+			HTML: entry.Summary.Content, Categories: entry.Categories,
+		}
+		if item.HTML == "" {
+			item.HTML = entry.Content.Content
+		}
+		if len(entry.Canonical) > 0 {
+			item.URL = entry.Canonical[0].Href
+		}
+		if item.URL == "" && len(entry.Alternate) > 0 {
+			item.URL = entry.Alternate[0].Href
+		}
+		page.Items = append(page.Items, item)
+	}
+	return page, nil
+}
+
+const (
+	Read    = "user/-/state/com.google/read"
+	Starred = "user/-/state/com.google/starred"
+)
+
+func (c *Client) SetFlag(ctx context.Context, id, flag string, enabled bool) error {
+	if id == "" || (flag != Read && flag != Starred) {
+		return errors.New("invalid FreshRSS item or flag")
+	}
+	action := "r"
+	if enabled {
+		action = "a"
+	}
+	body, err := c.request(ctx, api+"edit-tag", url.Values{"T": {c.token}, "i": {id}, action: {flag}})
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(body)) != "OK" {
+		return errors.New("FreshRSS did not acknowledge edit")
+	}
+	return nil
+}
+
+func (c *Client) request(ctx context.Context, path string, form url.Values) ([]byte, error) {
+	method := http.MethodGet
+	if form != nil {
+		method = http.MethodPost
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.endpoint+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, errors.New("invalid FreshRSS request")
+	}
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if c.auth != "" {
+		req.Header.Set("Authorization", "GoogleLogin auth="+c.auth)
+	}
+	// A single round trip never forwards credentials on a redirect.
+	resp, err := c.transport.RoundTrip(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("could not connect to FreshRSS")
+	}
+	// A close failure must not invalidate an acknowledgement already read.
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			log.Print("Could not close FreshRSS response.")
+		}
+	}()
+	// ClientLogin also returns 400 for an invalid username.
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden ||
+		(path == loginPath && resp.StatusCode == http.StatusBadRequest) {
+		return nil, ErrAuth
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("FreshRSS returned HTTP %d", resp.StatusCode)
+	}
+	const maxBytes = 32 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return nil, errors.New("could not read FreshRSS response")
+	}
+	if len(body) > maxBytes {
+		return nil, errors.New("FreshRSS response exceeds 32 MiB")
+	}
+	return body, nil
+}

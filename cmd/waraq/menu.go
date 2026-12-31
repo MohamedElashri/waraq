@@ -1,0 +1,251 @@
+package main
+
+import qt "github.com/mappu/miqt/qt6"
+
+func shortcut(action *qt.QAction, keys string) {
+	seq := qt.NewQKeySequence2(keys)
+	defer seq.Delete()
+	action.SetShortcut(seq)
+	action.SetShortcutVisibleInContextMenu(true)
+}
+
+func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) {
+	bind := func(keys string, action func()) *qt.QAction {
+		cmd := qt.NewQAction4(s.QObject)
+		shortcut(cmd, keys)
+		if action != nil {
+			cmd.OnTriggered(action)
+		}
+		s.AddAction(cmd)
+		return cmd
+	}
+	entry := func(name, keys string, fn func()) *qt.QAction {
+		cmd := bind(keys, fn)
+		cmd.SetText(name)
+		s.menu.AddAction(cmd)
+		return cmd
+	}
+	bind("F10", func() {
+		pos := qt.NewQPoint2(menu.Width()-s.menu.SizeHint().Width(), menu.Height())
+		defer pos.Delete()
+		s.menu.Popup(menu.MapToGlobalWithQPoint(pos))
+	})
+	entry("Find Articles", "Ctrl+F", func() {
+		s.focusAction.SetChecked(false)
+		s.search.SetFocus()
+		s.search.SelectAll()
+	}).SetIcon(qt.QIcon_FromTheme2("edit-find", qt.QIcon_FromTheme("system-search")))
+	s.menu.AddMenu(s.searchOptions)
+	s.findOpen = entry("Find in Article", "Ctrl+Shift+F", s.openArticleFind)
+	s.findOpen.SetIcon(qt.QIcon_FromTheme("edit-find"))
+	s.findForward = bind("F3", func() { s.findNext(false) })
+	s.findBackward = bind("Shift+F3", func() { s.findNext(true) })
+	s.articleMenu = s.menu.AddMenuWithTitle("Article")
+	shortcut(s.back, "Alt+Left")
+	shortcut(s.forward, "Alt+Right")
+	for _, action := range []*qt.QAction{s.back, s.forward} {
+		s.AddAction(action)
+		s.menu.AddAction(action)
+	}
+	s.copyLink = bind("Ctrl+Shift+C", func() {
+		qt.QGuiApplication_Clipboard().SetText(s.current.original)
+		s.StatusBar().ShowMessage2("Article link copied", 1500)
+	})
+	s.copyLink.SetText("Copy Article Link")
+	s.copyLink.SetIcon(qt.QIcon_FromTheme("edit-copy"))
+	s.setupShare(open)
+	s.articleCommands()
+	s.selectionCommands()
+	s.menu.AddSeparator()
+	s.showLibraryAction = entry("Show Library", "F9", nil)
+	s.showLibraryAction.SetIcon(s.symbol("sidebar-show"))
+	s.showLibraryAction.SetIconText("Library")
+	s.showLibraryAction.SetToolTip("Show or hide the library (F9)")
+	s.showLibraryAction.SetCheckable(true)
+	s.showLibraryAction.SetChecked(true)
+	s.showLibraryAction.OnToggled(func(show bool) {
+		s.focusAction.SetChecked(false)
+		s.libraryPane.SetVisible(show)
+		s.fitToolbar()
+	})
+	s.hideReadFeeds = qt.NewQAction5("Hide Read Feeds", s.QObject)
+	s.hideReadFeeds.SetCheckable(true)
+	s.hideReadFeeds.OnToggled(func(bool) { s.filterFeeds() })
+	s.menu.AddAction(s.hideReadFeeds)
+	smart := qt.NewQAction5("Configure Smart Feeds...", s.QObject)
+	smart.OnTriggered(func() { s.configureSmartFeeds() })
+	s.menu.AddAction(smart)
+	s.menu.AddMenu(s.timelineMenu)
+	s.layoutCommands()
+	s.focusAction = entry("Reading Mode", "F11", nil)
+	s.focusAction.SetCheckable(true)
+	s.focusAction.SetIcon(mode.Icon())
+	s.focusAction.SetToolTip(mode.ToolTip())
+	mode.SetDefaultAction(s.focusAction)
+	s.focusAction.OnToggled(func(on bool) {
+		bar := s.view.VerticalScrollBar()
+		pos, limit := bar.Value(), bar.Maximum()
+		s.libraryPane.SetVisible(!on && s.showLibraryAction.IsChecked())
+		s.listPane.SetVisible(!on)
+		s.fitToolbar()
+		if limit > 0 {
+			bar.SetValue(pos * bar.Maximum() / limit)
+		}
+		if on {
+			s.clearGroup()
+			s.view.SetFocus()
+		} else if s.list.IsVisible() {
+			s.list.SetFocus()
+		} else {
+			s.search.SetFocus()
+		}
+	})
+	entry("Reader Appearance...", "Ctrl+,", s.showAppearance).SetIcon(qt.QIcon_FromTheme("preferences-desktop-font"))
+	s.menu.AddAction(s.pictures.clear)
+	sizeMenu := s.menu.AddMenuWithTitle("Text Size")
+	zoom := func(b *qt.QToolButton, label, keys string) {
+		a := b.DefaultAction()
+		a.SetIconText(b.Text())
+		a.SetText(label)
+		shortcut(a, keys)
+		s.AddAction(a)
+		sizeMenu.AddAction(a)
+	}
+	zoom(s.larger, "Larger Text", "Ctrl++")
+	zoom(s.smaller, "Smaller Text", "Ctrl+-")
+	shortcut(s.resetSize, "Ctrl+0")
+	s.AddAction(s.resetSize)
+	sizeMenu.AddAction(s.resetSize)
+	s.menu.AddSeparator()
+	shortcut(s.refresh.DefaultAction(), "Ctrl+R")
+	shortcut(s.syncButton.DefaultAction(), "F5")
+	s.accountMenu()
+	s.menu.AddSeparator()
+	help := s.shortcutHelp()
+	entry("Keyboard Shortcuts", "F1", help.Open).SetIcon(qt.QIcon_FromTheme("input-keyboard"))
+	entry("Quit", "Ctrl+Q", func() { s.Close() }).SetIcon(qt.QIcon_FromTheme("application-exit"))
+	bind("Escape", func() {
+		if s.find.bar.IsVisible() {
+			s.closeArticleFind()
+			return
+		}
+		if s.focusAction.IsChecked() {
+			s.focusAction.SetChecked(false)
+			return
+		}
+		if len(s.bulk.selected) > 0 {
+			s.clearGroup()
+			s.list.SetFocus()
+			return
+		}
+		s.search.Clear()
+		s.list.SetFocus()
+	})
+	bind("Ctrl+=", s.larger.DefaultAction().Trigger)
+
+	s.listKeys()
+}
+
+// A single action carries its label, shortcut and enabled state across
+// the toolbar, the Article submenu and the list's context menu.
+func (s *shell) articleCommands() {
+	add := func(button *qt.QToolButton, key string) {
+		action := button.DefaultAction()
+		shortcut(action, key)
+		action.SetShortcutContext(qt.WidgetShortcut)
+		s.list.AddAction(action)
+		s.view.AddAction(action)
+		s.articleMenu.AddAction(action)
+	}
+	add(s.read, "M")
+	add(s.star, "S")
+	s.articleMenu.AddSeparator()
+	add(s.original, "O")
+	s.articleMenu.AddAction(s.copyLink)
+	s.articleMenu.AddMenu(s.share)
+	s.articleMenu.AddAction(s.findOpen)
+	s.articleMenu.AddSeparator()
+	s.articleMenu.AddAction(s.full.toggle)
+	s.articleMenu.AddAction(s.full.prefer)
+	s.articleMenu.AddSeparator()
+	s.articleMenu.AddAction(s.pictures.load)
+	s.articleMenu.AddAction(s.pictures.trust)
+	// Keep the text browser's native selection and hyperlink commands.
+	readerActions := s.articleMenu.Actions()
+	s.view.OnContextMenuEvent(func(_ func(*qt.QContextMenuEvent), e *qt.QContextMenuEvent) {
+		s.clearGroup()
+		menu := s.view.CreateStandardContextMenuWithPosition(e.Pos())
+		menu.SetAttribute(qt.WA_DeleteOnClose)
+		menu.AddSeparator()
+		menu.AddActions(readerActions)
+		menu.Popup(e.GlobalPos())
+	})
+	s.articleMenu.AddSeparator()
+	add(s.previous, "K")
+	add(s.next, "J")
+	add(s.nextUnread, "N")
+	page := qt.NewQAction5("Scroll or Next Unread", s.QObject)
+	shortcut(page, "Space")
+	page.SetShortcutContext(qt.WidgetShortcut)
+	page.SetAutoRepeat(false)
+	page.OnTriggered(s.pageOrAdvance)
+	s.list.AddAction(page)
+	s.view.AddAction(page)
+	s.articleMenu.AddAction(page)
+
+	popup := func(row int, pos *qt.QPoint) {
+		if len(s.bulk.selected) > 1 && s.list.Item(row).IsSelected() {
+			s.bulk.menu.Popup(pos)
+			return
+		}
+		if !s.previewRow(row) {
+			return
+		}
+		s.list.SetCurrentRow2(row, qt.QItemSelectionModel__ClearAndSelect)
+		s.updateActions()
+		s.articleMenu.Popup(pos)
+	}
+	keyboard := func() {
+		item := s.list.CurrentItem()
+		if len(s.bulk.selected) > 1 && (item == nil || !item.IsSelected()) {
+			if rows := s.list.SelectedItems(); len(rows) > 0 {
+				item = rows[0]
+			}
+		}
+		if item == nil || item.IsHidden() {
+			return
+		}
+		s.list.ScrollToItem(item)
+		pos := s.list.VisualItemRect(item).Center()
+		popup(s.list.Row(item), s.list.Viewport().MapToGlobalWithQPoint(pos))
+	}
+	// A secondary click previews the row without emitting itemClicked,
+	// which would otherwise mark the article as read.
+	// Remember modifiers at press time, even if released before the button.
+	modified := false
+	s.list.OnMousePressEvent(func(super func(*qt.QMouseEvent), e *qt.QMouseEvent) {
+		if e.Button() != qt.RightButton {
+			modified = e.Modifiers()&(qt.ControlModifier|qt.ShiftModifier) != 0
+			super(e)
+		}
+	})
+	s.list.OnItemClicked(func(item *qt.QListWidgetItem) {
+		if !modified && len(s.bulk.selected) == 0 {
+			s.selectRow(s.list.Row(item))
+		}
+	})
+	s.list.OnContextMenuEvent(func(_ func(*qt.QContextMenuEvent), e *qt.QContextMenuEvent) {
+		if e.Reason() == qt.QContextMenuEvent__Keyboard {
+			keyboard()
+			return
+		}
+		if item := s.list.ItemAt(e.Pos()); item != nil {
+			popup(s.list.Row(item), e.GlobalPos())
+		}
+	})
+	context := qt.NewQAction4(s.list.QObject)
+	shortcut(context, "Shift+F10")
+	context.SetShortcutContext(qt.WidgetShortcut)
+	context.OnTriggered(keyboard)
+	s.list.AddAction(context)
+}

@@ -1,0 +1,193 @@
+package main
+
+import (
+	"slices"
+	"testing"
+
+	qt "github.com/mappu/miqt/qt6"
+
+	"waraq/internal/store"
+)
+
+func checkWorkspace(t *testing.T) {
+	t.Helper()
+	events := qt.QCoreApplication_ProcessEvents
+	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	events()
+	defaults := s.splitter.Sizes()
+	total := defaults[0] + defaults[1] + defaults[2]
+	for i, share := range []int{17, 25, 58} {
+		if diff := defaults[i] - total*share/100; diff < -1 || diff > 1 {
+			t.Fatalf("unexpected three-column proportions: %v", defaults)
+		}
+	}
+	key := func(k qt.Key) {
+		t.Helper()
+		e := qt.NewQKeyEvent(qt.QEvent__KeyPress, int(k), qt.NoModifier)
+		defer e.Delete()
+		qt.QCoreApplication_SendEvent(qt.QApplication_FocusWidget().QObject, e.QEvent)
+		events()
+	}
+	switchTo := func(layout string) {
+		t.Helper()
+		s.layouts[layout].Trigger()
+		events()
+		if s.workspace.Layout != layout || !s.layouts[layout].IsChecked() || !s.view.IsVisible() {
+			t.Fatalf("failed to switch to %s", layout)
+		}
+	}
+	s.splitter.SetSizes([]int{240, 350, 610})
+	events()
+	original := s.splitter.Sizes()
+	legacy := s.splitter.SaveState()
+	s.selectRow(1)
+	s.list.Item(2).SetSelected(true)
+	s.list.SetFocus()
+	events()
+	bar := s.view.VerticalScrollBar()
+	bar.SetValue(s.articleRange() / 3)
+	height := s.rowHeight()
+	switchTo(stacked)
+	if s.splitter.Count() != 2 || s.stack.Count() != 2 || s.stack.IndexOf(s.listPane) != 0 || s.stack.IndexOf(s.readerWidget) != 1 || s.stack.Orientation() != qt.Vertical || s.rowHeight() >= height || !s.list.HasFocus() {
+		t.Fatalf("stacked layout has wrong panes, row height or focus: %v %v %v", s.splitter.Sizes(), s.stack.Sizes(), s.list.HasFocus())
+	}
+	if got, want := bar.Value(), s.articleRange()/3; got < want-2 || got > want+2 {
+		t.Fatalf("stacked position %d, want about %d", got, want)
+	}
+	s.stack.SetSizes([]int{220, 470})
+	s.splitter.SetSizes([]int{270, 930})
+	events()
+	outer, vertical := s.splitter.Sizes(), s.stack.Sizes()
+	switchTo(mirrored)
+	if s.splitter.IndexOf(s.readerWidget) != 0 || s.splitter.IndexOf(s.libraryPane) != 2 || s.splitter.IndexOf(s.listPane) != 1 || len(s.list.SelectedItems()) != 2 || s.current.id != "lake" || len(s.history.visits) != 1 || s.items[2].read {
+		t.Fatal("mirroring changed selection, history or flags")
+	}
+	s.splitter.SetSizes([]int{640, 310, 250})
+	events()
+	mirror := s.splitter.Sizes()
+	key(qt.Key_Left)
+	if !s.view.HasFocus() {
+		t.Fatal("Left should reach the reader from the mirrored timeline")
+	}
+	key(qt.Key_Right)
+	key(qt.Key_Right)
+	if !s.tree.HasFocus() {
+		t.Fatal("Right should reach the library in the mirrored layout")
+	}
+	key(qt.Key_Left)
+	if !s.list.HasFocus() {
+		t.Fatal("Left should return to the timeline")
+	}
+	switchTo(columns)
+	if !slices.Equal(s.splitter.Sizes(), original) {
+		t.Fatalf("lost column widths: %v want %v", s.splitter.Sizes(), original)
+	}
+	switchTo(stacked)
+	if !slices.Equal(s.splitter.Sizes(), outer) || !slices.Equal(s.stack.Sizes(), vertical) {
+		t.Fatalf("lost stacked sizes: %v %v want %v %v", s.splitter.Sizes(), s.stack.Sizes(), outer, vertical)
+	}
+	s.showLibraryAction.Trigger()
+	s.focusAction.Trigger()
+	switchTo(mirrored)
+	if s.tree.IsVisible() || s.list.IsVisible() || !s.view.HasFocus() {
+		t.Fatal("switching layouts left reading mode")
+	}
+	s.focusAction.Trigger()
+	if s.tree.IsVisible() || !s.list.IsVisible() {
+		t.Fatal("F11 changed the sidebar preference")
+	}
+	s.showLibraryAction.Trigger()
+	events()
+	if !slices.Equal(s.splitter.Sizes(), mirror) {
+		t.Fatalf("F9/F11 lost mirror widths: %v want %v", s.splitter.Sizes(), mirror)
+	}
+	switchTo(stacked)
+	s.tools.configure.Trigger()
+	events()
+	dialog := qt.QApplication_ActiveModalWidget()
+	if dialog == nil || dialog.WindowTitle() != "Configure Toolbar" {
+		t.Fatal("missing toolbar dialog")
+	}
+	dialog.Close()
+	s.ActivateWindow()
+	events()
+	custom := s.toolbarChoices(store.Workspace{ToolbarOrder: []string{"star", "star", "obsolete", "back", "read"}, HiddenTools: []string{"read", "obsolete"}})
+	if len(custom) != len(s.tools.defaults) || custom[0].id != "star" || !custom[2].hidden {
+		t.Fatal("invalid toolbar settings lost known actions")
+	}
+	s.applyToolbar(custom, true)
+	s.list.SetFocus()
+	events()
+	if s.read.IsVisible() || !s.read.DefaultAction().IsEnabled() || !s.read.DefaultAction().IsVisible() || s.star.X() >= s.tools.slots["back"].button.X() {
+		t.Fatal("toolbar customization changed shared actions or lost order")
+	}
+	key(qt.Key_M)
+	if s.current.read {
+		t.Fatal("hiding a button disabled its shortcut")
+	}
+	for _, width := range []int{610, 850, 1200} {
+		s.Resize(width, 780)
+		events()
+		if !s.search.IsVisible() || !s.tools.menu.IsVisible() || s.read.IsVisible() {
+			t.Fatalf("lost pinned controls or restored hidden button at %d", width)
+		}
+	}
+	// A narrow window should still show an explicitly chosen small subset.
+	s.Resize(610, 780)
+	short := slices.Clone(s.tools.defaults)
+	for i, choice := range short {
+		short[i].hidden = choice.id != "size" && choice.id != "mode"
+	}
+	s.applyToolbar(short, false)
+	events()
+	if !s.tools.slots["size"].button.IsVisible() || !s.tools.slots["mode"].button.IsVisible() || !s.tools.menu.IsVisible() {
+		t.Fatal("narrow window hid commands despite sufficient space")
+	}
+	s.applyToolbar(custom, true)
+	s.Resize(1200, 780)
+	events()
+	s.stack.SetSizes(vertical)
+	s.splitter.SetSizes(outer)
+	events()
+	view := s.currentView()
+	s.Close()
+	restored := newShell(nil, func(*qt.QUrl) bool { return false })
+	defer restored.Delete()
+	restored.showLibrary(store.Library{View: view})
+	if restored.IsVisible() || !restored.signIn.demo.IsVisible() || len(restored.items) != 0 {
+		t.Fatal("first launch should offer sign-in and demo with no library open")
+	}
+	restored.signIn.demo.Click()
+	if !restored.IsVisible() || restored.signIn.IsVisible() || restored.session != nil || len(restored.items) != 8 {
+		t.Fatal("explicit demo did not open the offline sample library")
+	}
+	events()
+	if restored.workspace.Layout != stacked || !slices.Equal(restored.splitter.Sizes(), outer) || !slices.Equal(restored.stack.Sizes(), vertical) ||
+		!restored.workspace.CompactToolbar || restored.read.IsVisible() || !slices.Equal(restored.toolbarChoices(restored.workspace), custom) {
+		t.Fatalf("workspace restart: got %v %v want %v %v", restored.splitter.Sizes(), restored.stack.Sizes(), outer, vertical)
+	}
+	reset := restored.layoutMenu.Actions()
+	reset[len(reset)-1].Trigger()
+	events()
+	if slices.Equal(restored.stack.Sizes(), vertical) || restored.workspace.Layout != stacked {
+		t.Fatal("reset pane sizes did not reset the current layout")
+	}
+	restored.layouts[columns].Trigger()
+	events()
+	if !slices.Equal(restored.splitter.Sizes(), original) {
+		t.Fatal("restart lost inactive pane sizes")
+	}
+	restored.restoreWorkspace(store.View{Splitter: legacy, Workspace: store.Workspace{Layout: "obsolete"}})
+	events()
+	if !restored.read.IsVisible() || !slices.Equal(restored.splitter.Sizes(), original) || restored.workspace.Layout != columns {
+		t.Fatal("legacy layout failed to restore with default commands")
+	}
+	reset[len(reset)-1].Trigger()
+	events()
+	if !slices.Equal(restored.splitter.Sizes(), defaults) {
+		t.Fatalf("reset columns got %v, want %v", restored.splitter.Sizes(), defaults)
+	}
+	restored.Close()
+}

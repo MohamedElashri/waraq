@@ -1,0 +1,307 @@
+package main
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	qt "github.com/mappu/miqt/qt6"
+	"github.com/zalando/go-keyring"
+
+	"waraq/internal/store"
+)
+
+// Run the sign-in flow without a network listener or desktop keyring.
+type testTransport func(http.ResponseWriter, *http.Request)
+
+func (f testTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	f(w, req)
+	if err := req.Body.Close(); err != nil {
+		return nil, err
+	}
+	return w.Result(), nil
+}
+
+func checkConnection(t *testing.T) {
+	keyring.MockInit()
+	defer keyring.MockRestore()
+	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	db, err := store.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestLibrary(t, db)
+	s.db = db
+	s.Show()
+	d := s.signIn
+	wait := func(done func() bool) { t.Helper(); waitForGUI(t, done) }
+	// Collect operations via a channel so assertions stay on the test thread.
+	edits := make(chan string, 10)
+	older := make(chan string, 2)
+	s.transport = testTransport(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/rss/api/greader.php/") {
+		case "accounts/ClientLogin":
+			if r.FormValue("Passwd") != "fixture" {
+				w.WriteHeader(401)
+				return
+			}
+			writeResponse(t, w, "Auth=fixture")
+		case "reader/api/0/token":
+			writeResponse(t, w, "test")
+		case "reader/api/0/subscription/list":
+			writeResponse(t, w, `{"subscriptions":[{"id":"feed/1","title":"Journal","categories":[{"label":"Science"}]},{"id":"feed/2","title":"Journal","categories":[{"label":"Science"}]}]}`)
+		case "reader/api/0/stream/contents/reading-list":
+			if r.URL.Query().Get("c") == "" {
+				writeResponse(t, w, `{"items":[{"id":"1","title":"Orbit","author":"A. Orbit <b>News</b>","origin":{"streamId":"feed/1"},"summary":{"content":"<p>First</p>"}}],"continuation":"42"}`)
+			} else {
+				older <- r.URL.Query().Get("c")
+				if len(older) == 1 {
+					w.WriteHeader(503)
+					return
+				}
+				writeResponse(t, w, `{"items":[{"id":"1","title":"Duplicate"},{"id":"2","title":"Sky","origin":{"streamId":"feed/1"}}]}`)
+			}
+		case "reader/api/0/edit-tag":
+			edits <- r.FormValue("i") + ":" + r.FormValue("a") + ":" + r.FormValue("r")
+			switch len(edits) {
+			case 1:
+				w.WriteHeader(503)
+			case 3:
+				w.WriteHeader(401)
+			default:
+				writeResponse(t, w, "OK")
+			}
+		default:
+			w.WriteHeader(404)
+		}
+	})
+	s.account.Click()
+	d.address.SetText("https://example.invalid/rss")
+	d.user.SetText("reader")
+	d.password.SetText("wrong")
+	d.submit.Click()
+	wait(d.submit.IsEnabled)
+	if s.session != nil || d.password.Text() != "" || !strings.Contains(d.message.Text(), "Sign-in failed") {
+		t.Fatal("expected a safe sign-in error")
+	}
+	d.password.SetText("fixture")
+	d.remember.SetChecked(true)
+	d.submit.Click()
+	wait(func() bool { return s.session != nil })
+	c := s.session
+	if d.password.Text() != "" || s.current.name != "Orbit" || s.current.read || len(c.pending) != 0 || s.current.folder != "Science" || s.current.text != "First" {
+		t.Fatal("unexpected preview after sign-in")
+	}
+	if !strings.Contains(s.view.ToPlainText(), "By A. Orbit <b>News</b>") {
+		t.Fatal("missing or unescaped author in FreshRSS preview")
+	}
+	s.tree.SetCurrentItem(s.filters[len(s.filters)-1].node)
+	if s.current != nil {
+		t.Fatal("empty subscription matched a different feed with the same title")
+	}
+	s.tree.SetCurrentItem(s.filters[0].node)
+	s.list.ItemClicked(s.list.Item(0))
+	wait(func() bool { return c.failure != nil })
+	checkRefreshTip := func(want string) {
+		t.Helper()
+		if got := s.refresh.ToolTip(); got != want {
+			t.Fatalf("refresh tooltip = %q, want %q", got, want)
+		}
+	}
+	checkRefreshTip("Retry uploading changes (Ctrl+R)")
+	if s.refresh.Text() != "Retry" || !s.current.read || len(c.pending) != 1 {
+		t.Fatal("failed write should retain local edit and offer retry")
+	}
+	s.refresh.Click()
+	wait(func() bool { return len(c.pending) == 0 })
+	checkRefreshTip("Load older articles (Ctrl+R)")
+	s.star.Click()
+	s.star.Click()
+	wait(func() bool { return c.failure != nil })
+	checkRefreshTip("Sign in again (Ctrl+R)")
+	if s.refresh.Text() != "Sign in again" || s.current.starred {
+		t.Fatal("session expiry lost the latest toggle")
+	}
+	s.refresh.Click()
+	if !d.address.IsReadOnly() || !d.user.IsReadOnly() {
+		t.Fatal("reauthentication must stay on the same account")
+	}
+	d.saved.Click()
+	wait(func() bool { return len(c.pending) == 0 })
+	close(edits)
+	var got []string
+	for e := range edits {
+		got = append(got, e)
+	}
+	read, star := "user/-/state/com.google/read", "user/-/state/com.google/starred"
+	want := []string{"1:" + read + ":", "1:" + read + ":", "1:" + star + ":", "1:" + star + ":", "1::" + star}
+	if !slices.Equal(got, want) {
+		t.Fatalf("unexpected edit order: %v", got)
+	}
+	s.refresh.Click()
+	wait(func() bool { return !c.busy })
+	checkRefreshTip("Retry loading older articles (Ctrl+R)")
+	if s.refresh.Text() != "Retry" || len(s.items) != 1 || c.next != "42" {
+		t.Fatal("page failure lost its continuation or articles")
+	}
+	s.refresh.Click()
+	wait(func() bool { return !c.busy })
+	checkRefreshTip("All articles loaded")
+	if len(older) != 2 || <-older != "42" || <-older != "42" {
+		t.Fatal("page retry did not reuse the continuation")
+	}
+	if len(s.items) != 2 || s.current.name != "Orbit" || !s.current.read || s.refresh.IsEnabled() {
+		t.Fatal("overlapping pages duplicated or overwrote the current article")
+	}
+
+	// Restart from the paged cache, change both flags without a connection,
+	// and reconnect to a first page which still reports the old values.
+	original := s.transport
+	restart := func() {
+		t.Helper()
+		if !s.Close() {
+			t.Fatal("could not save library")
+		}
+		lib, err := db.Restore(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = newShell(nil, func(*qt.QUrl) bool { return false })
+		s.db = db
+		s.showLibrary(lib)
+		d = s.signIn
+	}
+	restart()
+	defer s.Delete()
+	if len(s.items) != 2 || s.current.name != "Orbit" || !s.current.read || s.session.client != nil {
+		t.Fatal("offline startup lost a page or the open article")
+	}
+	s.read.Click()
+	s.read.Click()
+	s.star.Click()
+	s.search.SetText("first")
+	restart()
+	defer s.Delete()
+	if len(s.session.pending) != 2 || !s.current.starred || !s.current.read {
+		t.Fatal("expected latest pending value per flag")
+	}
+	uploaded := make(chan string, 4)
+	s.transport = testTransport(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/edit-tag") {
+			uploaded <- r.FormValue("i") + ":" + r.FormValue("a") + ":" + r.FormValue("r")
+			writeResponse(t, w, "OK")
+			return
+		}
+		original.(testTransport)(w, r)
+	})
+	s.refresh.Click()
+	qt.QCoreApplication_ProcessEvents()
+	if !d.submit.IsDefault() || !d.password.HasFocus() {
+		t.Fatalf("reconnect dialog default sign-in=%t password focus=%t", d.submit.IsDefault(), d.password.HasFocus())
+	}
+	d.saved.Click()
+	wait(func() bool { return s.session.client != nil && !s.session.busy })
+	lib, err := db.Restore(t.Context())
+	if err != nil || len(lib.Pending) != 0 || len(uploaded) != 2 || <-uploaded != "1:"+read+":" || <-uploaded != "1:"+star+":" {
+		t.Fatal("reconnect did not upload and acknowledge the latest offline edits")
+	}
+	if !s.current.starred || !s.current.read || s.current.name != "Orbit" || s.search.Text() != "first" || len(s.items) != 2 {
+		t.Fatal("reconnect overwrote the local edits or view")
+	}
+	s.search.Clear()
+	s.account.Click()
+	if s.session != nil || s.current != nil || len(s.items) != 0 || s.IsVisible() || !s.signIn.demo.IsVisible() {
+		t.Fatal("disconnect did not return to the connection screen")
+	}
+	d.forget.Click()
+	wait(d.submit.IsEnabled)
+	d.saved.Click()
+	wait(d.submit.IsEnabled)
+	if s.session != nil || d.message.Text() != "No saved sign-in available. Enter your details to sign in for this session." {
+		t.Fatal("forgotten sign-in is still accessible")
+	}
+	keyring.MockInitWithError(errors.New("locked"))
+	d.address.SetText("https://example.invalid/rss")
+	d.user.SetText("reader")
+	d.password.SetText("fixture")
+	d.remember.SetChecked(true)
+	d.submit.Click()
+	wait(func() bool { return s.session != nil })
+	if len(s.items) != 2 {
+		t.Fatal("same-account sign-in did not restore the hidden cache")
+	}
+	if !strings.Contains(s.status.Text(), "session only") {
+		t.Fatal("expected an explicit session-only fallback")
+	}
+	s.account.Click()
+
+	// Cancelling the modal must also cancel the HTTP request.
+	started, stopped := make(chan struct{}), make(chan struct{})
+	s.transport = testTransport(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+		close(stopped)
+	})
+	if !d.IsVisible() {
+		t.Fatal("missing connection dialog after disconnect")
+	}
+	d.address.SetText("https://example.invalid/rss")
+	d.user.SetText("reader")
+	d.password.SetText("fixture")
+	d.submit.Click()
+	wait(func() bool {
+		select {
+		case <-started:
+			return true
+		default:
+			return false
+		}
+	})
+	d.Reject()
+	wait(func() bool {
+		select {
+		case <-stopped:
+			return true
+		default:
+			return false
+		}
+	})
+	if d.password.Text() != "" || s.session != nil {
+		t.Fatal("cancelled login retained account data")
+	}
+	s.Close()
+}
+
+func waitForGUI(t *testing.T, done func() bool) {
+	t.Helper()
+	until := time.Now().Add(5 * time.Second)
+	for !done() {
+		if time.Now().After(until) {
+			t.Fatal("timed out waiting for GUI update")
+		}
+		qt.QCoreApplication_ProcessEvents()
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func closeTestLibrary(t *testing.T, db *store.DB) {
+	t.Helper()
+	if err := db.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+func writeResponse(t *testing.T, w http.ResponseWriter, body string) {
+	t.Helper()
+	if _, err := io.WriteString(w, body); err != nil {
+		t.Error(err)
+	}
+}

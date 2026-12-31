@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Waraq
+GenericName=FreshRSS Reader
+Comment=Read and sync your FreshRSS subscriptions
+Exec=waraq
+Icon=waraq
+Terminal=false
+Categories=Network;News;Feed;
+Keywords=RSS;Atom;FreshRSS;Feeds;
+StartupWMClass=waraq

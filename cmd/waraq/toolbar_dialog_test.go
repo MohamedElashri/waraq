@@ -1,0 +1,79 @@
+package main
+
+import (
+	"slices"
+	"testing"
+
+	qt "github.com/mappu/miqt/qt6"
+)
+
+func checkToolbarDialog(t *testing.T) {
+	t.Helper()
+	parent := qt.NewQWidget2()
+	defer parent.Delete()
+	parent.Resize(850, 590)
+	parent.Show()
+	events := qt.QCoreApplication_ProcessEvents
+	defaults := []toolbarChoice{{"read", "Mark Read", false}, {"star", "Star", false}}
+	current := []toolbarChoice{{"star", "Star", true}, {"read", "Mark Read", false}}
+	var got []toolbarChoice
+	var icons bool
+	open := func() *qt.QDialog {
+		t.Helper()
+		d := configureToolbar(parent, current, defaults, true, func(choices []toolbarChoice, compact bool) {
+			got, icons = choices, compact
+		})
+		events()
+		if d.FocusWidget() == nil || d.FocusWidget().AccessibleName() != "Toolbar commands" {
+			t.Fatal("dialog did not focus the command list")
+		}
+		return d
+	}
+	key := func(k qt.Key) {
+		t.Helper()
+		for _, kind := range []qt.QEvent__Type{qt.QEvent__KeyPress, qt.QEvent__KeyRelease} {
+			e := qt.NewQKeyEvent(kind, int(k), qt.NoModifier)
+			qt.QCoreApplication_SendEvent(qt.QApplication_FocusWidget().QObject, e.QEvent)
+			e.Delete()
+		}
+		events()
+	}
+	d := open()
+	key(qt.Key_Space)
+	d.Reject()
+	events()
+	if got != nil || !current[0].hidden {
+		t.Fatal("cancel applied a draft toolbar change")
+	}
+
+	d = open()
+	key(qt.Key_Tab) // Move Up is disabled on the first row.
+	key(qt.Key_Space)
+	key(qt.Key_Up)
+	key(qt.Key_Space)
+	key(qt.Key_Tab)
+	key(qt.Key_Tab)
+	if d.FocusWidget().AccessibleName() != "Button style" {
+		t.Fatal("expected style after the enabled move button")
+	}
+	key(qt.Key_Home)
+	d.Accept()
+	events()
+	if icons || !slices.Equal(got, []toolbarChoice{{"read", "Mark Read", true}, {"star", "Star", true}}) || current[0].id != "star" {
+		t.Fatalf("unexpected toolbar draft %+v, compact %v", got, icons)
+	}
+
+	d = open()
+	for _, child := range d.Children() {
+		if child.Inherits("QDialogButtonBox") {
+			buttons := qt.UnsafeNewQDialogButtonBox(child.UnsafePointer())
+			buttons.Button(qt.QDialogButtonBox__RestoreDefaults).Click()
+			break
+		}
+	}
+	d.Accept()
+	events()
+	if icons || !slices.Equal(got, defaults) {
+		t.Fatal("restore defaults did not reset order, checks and label style")
+	}
+}

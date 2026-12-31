@@ -1,0 +1,283 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	qt "github.com/mappu/miqt/qt6"
+	"github.com/mappu/miqt/qt6/mainthread"
+	"github.com/zalando/go-keyring"
+
+	"waraq/internal/freshrss"
+)
+
+// Only the GUI thread touches widgets or session state. Discard results from
+// cancelled sign-ins and disconnected accounts, including already queued ones.
+func background[T any](ctx context.Context, work func(context.Context) (T, error), done func(T, error)) {
+	go func() {
+		request, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		result, err := work(request)
+		if ctx.Err() == nil {
+			mainthread.Start(func() {
+				if ctx.Err() == nil {
+					done(result, err)
+				}
+			})
+		}
+	}()
+}
+
+const keyringService = "waraq"
+const keyringAccount = "FreshRSS"
+
+type credentials struct {
+	Endpoint, Username, Password string
+}
+
+type signIn struct {
+	*qt.QDialog
+	address, user, password     *qt.QLineEdit
+	remember                    *qt.QCheckBox
+	message                     *qt.QLabel
+	submit, saved, forget, demo *qt.QPushButton
+	cancel                      context.CancelFunc
+}
+
+func (s *shell) newSignIn() *signIn {
+	d := &signIn{QDialog: qt.NewQDialog(s.QWidget)}
+	d.SetWindowTitle("Connect to FreshRSS")
+	layout := qt.NewQVBoxLayout(d.QWidget)
+	layout.SetSpacing(d.FontMetrics().LineSpacing())
+	intro := qt.NewQHBoxLayout2()
+	logo := qt.NewQLabel2()
+	extent := d.Style().PixelMetric(qt.QStyle__PM_MessageBoxIconSize, nil, d.QWidget)
+	size := qt.NewQSize2(extent, extent)
+	defer size.Delete()
+	logo.SetPixmap(s.WindowIcon().Pixmap3(size, d.DevicePixelRatioF()))
+	intro.AddWidget(logo.QWidget)
+	info := qt.NewQLabel3("Enable API access in FreshRSS and use your API password. Articles are cached locally without encryption. Signing in sends pending read and star changes.")
+	info.SetWordWrap(true)
+	intro.AddWidget2(info.QWidget, 1)
+	layout.AddLayout(intro.QLayout)
+
+	form := qt.NewQFormLayout2()
+	form.SetFieldGrowthPolicy(qt.QFormLayout__AllNonFixedFieldsGrow)
+	form.SetRowWrapPolicy(qt.QFormLayout__WrapLongRows)
+	field := func(name, hint string) *qt.QLineEdit {
+		input := qt.NewQLineEdit2()
+		input.SetPlaceholderText(hint)
+		input.SetAccessibleName(name)
+		form.AddRow3("&"+name, input.QWidget)
+		return input
+	}
+	d.address = field("Server URL", "https://example.org/freshrss")
+	d.address.SetMinimumWidth(d.address.FontMetrics().HorizontalAdvance("https://example.org/freshrss/api/greader.php"))
+	d.user = field("Username", "FreshRSS username")
+	d.password = field("API password", "")
+	d.password.SetEchoMode(qt.QLineEdit__Password)
+	d.remember = qt.NewQCheckBox3("Save sign-in in the desktop keyring")
+	form.AddRow(nil, d.remember.QWidget)
+
+	button := func(label string, action func()) *qt.QPushButton {
+		b := qt.NewQPushButton3(label)
+		b.SetAutoDefault(false)
+		b.OnClicked(action)
+		return b
+	}
+	row := qt.NewQHBoxLayout2()
+	d.saved = button("Use saved sign-in", func() { s.login(true) })
+	d.saved.SetIcon(qt.QIcon_FromTheme("dialog-password"))
+	d.forget = button("Forget saved sign-in", func() {
+		ctx := d.start("Removing saved sign-in...")
+		background(ctx, func(context.Context) (bool, error) { return false, keyring.Delete(keyringService, keyringAccount) }, func(_ bool, err error) {
+			d.busy(false)
+			if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+				d.message.SetText("Could not access the desktop keyring.")
+				return
+			}
+			d.message.SetText("No saved sign-in.")
+		})
+	})
+	d.forget.SetFlat(true)
+	d.forget.SetToolTip("Remove the saved sign-in from the desktop keyring")
+	row.AddWidget(d.saved.QWidget)
+	row.AddWidget(d.forget.QWidget)
+	row.AddStretch()
+	form.AddRow2(nil, row.QLayout)
+	layout.AddLayout(form.QLayout)
+
+	d.message = qt.NewQLabel2()
+	d.message.SetTextFormat(qt.PlainText)
+	d.message.SetWordWrap(true)
+	layout.AddWidget(d.message.QWidget)
+	layout.AddStretch()
+	actions := qt.NewQDialogButtonBox4(qt.QDialogButtonBox__Cancel)
+	actions.OnRejected(d.Reject)
+	d.demo = actions.AddButton2("Try &Demo", qt.QDialogButtonBox__ActionRole)
+	d.demo.SetToolTip("Explore sample articles without signing in")
+	d.demo.OnClicked(s.startDemo)
+	d.submit = actions.AddButton2("Sign in", qt.QDialogButtonBox__AcceptRole)
+	d.submit.SetIcon(qt.QIcon_FromTheme("network-connect"))
+	actions.OnAccepted(func() { s.login(false) })
+	layout.AddWidget(actions.QWidget)
+	d.OnFinished(func(int) {
+		if d.cancel != nil {
+			d.cancel()
+		}
+		d.password.Clear()
+		d.address.Clear()
+		d.user.Clear()
+		d.remember.SetChecked(false)
+	})
+	return d
+}
+
+func (d *signIn) busy(b bool) {
+	for _, widget := range []*qt.QWidget{d.address.QWidget, d.user.QWidget, d.password.QWidget, d.remember.QWidget, d.submit.QWidget, d.saved.QWidget, d.forget.QWidget, d.demo.QWidget} {
+		widget.SetEnabled(!b)
+	}
+}
+
+func (d *signIn) start(message string) context.Context {
+	if d.cancel != nil {
+		d.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	d.cancel = cancel
+	d.busy(true)
+	d.message.SetText(message)
+	return ctx
+}
+
+func (s *shell) showLogin() {
+	if s.bulk.saving {
+		s.StatusBar().ShowMessage2("Saving changes locally. Try again in a moment.", 2500)
+		return
+	}
+	d := s.signIn
+	d.busy(false)
+	d.demo.SetVisible(!s.IsVisible() && s.session == nil)
+	d.message.SetText("")
+	d.submit.SetText("Sign in")
+	again := s.session != nil
+	d.address.SetReadOnly(again)
+	d.user.SetReadOnly(again)
+	if again {
+		d.address.SetText(s.session.endpoint)
+		d.user.SetText(s.session.user)
+		if s.session.client == nil {
+			d.message.SetText("Reconnect to update your library.")
+		} else {
+			d.message.SetText("Your session expired. Sign in again to retry.")
+		}
+		d.password.SetFocus()
+	} else {
+		d.address.SetFocus()
+	}
+	d.Open()
+	d.submit.SetDefault(true)
+}
+
+var errSaved = errors.New("no saved sign-in available")
+
+func (s *shell) login(saved bool) {
+	d := s.signIn
+	var input credentials
+	remember := !saved && d.remember.IsChecked()
+	if !saved {
+		input = credentials{strings.TrimSpace(d.address.Text()), strings.TrimSpace(d.user.Text()), d.password.Text()}
+		if _, err := freshrss.Endpoint(input.Endpoint); err != nil {
+			d.message.SetText(err.Error())
+			d.address.SetFocus()
+			return
+		}
+		if input.Username == "" || input.Password == "" {
+			d.message.SetText("Enter your username and API password.")
+			if input.Username == "" {
+				d.user.SetFocus()
+			} else {
+				d.password.SetFocus()
+			}
+			return
+		}
+	}
+	ctx := d.start("Connecting...")
+	previous := s.session
+	transport := s.transport
+	background(ctx, func(ctx context.Context) (*session, error) {
+		if saved {
+			raw, err := keyring.Get(keyringService, keyringAccount)
+			if err != nil || json.Unmarshal([]byte(raw), &input) != nil || input.Username == "" || input.Password == "" {
+				return nil, errSaved
+			}
+		}
+		endpoint, err := freshrss.Endpoint(input.Endpoint)
+		if err != nil {
+			return nil, err
+		}
+		if previous != nil && (previous.endpoint != endpoint || previous.user != input.Username) {
+			return nil, errors.New("saved sign-in belongs to a different account")
+		}
+		client, err := freshrss.Login(ctx, transport, endpoint, input.Username, input.Password)
+		if err != nil {
+			return nil, err
+		}
+		next := &session{client: client}
+		if previous == nil || previous.client == nil {
+			subs, err := client.Subscriptions(ctx)
+			if err != nil {
+				return nil, err
+			}
+			first, err := fetchPage(ctx, client, "")
+			if err != nil {
+				return nil, err
+			}
+			next.next = first.next
+			next.initial, err = s.db.Import(ctx, endpoint, input.Username, subs, first.items)
+			if err != nil {
+				return nil, errors.New("could not save the local library")
+			}
+		}
+		if remember && ctx.Err() == nil {
+			input.Endpoint = endpoint
+			data, err := json.Marshal(input)
+			next.unsaved = err != nil || keyring.Set(keyringService, keyringAccount, string(data)) != nil
+		}
+		return next, nil
+	}, func(next *session, err error) {
+		d.busy(false)
+		if err != nil {
+			d.message.SetText(err.Error())
+			d.submit.SetText("Retry")
+			d.submit.SetFocus()
+			if saved {
+				d.submit.SetText("Sign in")
+			}
+			if errors.Is(err, errSaved) {
+				d.message.SetText("No saved sign-in available. Enter your details to sign in for this session.")
+				if d.address.IsReadOnly() {
+					d.password.SetFocus()
+				} else {
+					d.address.SetFocus()
+				}
+			}
+			if errors.Is(err, freshrss.ErrAuth) {
+				d.password.Clear()
+				d.password.SetFocus()
+				d.submit.SetText("Sign in")
+				d.message.SetText("Sign-in failed. Check API access, username and API password.")
+			}
+			return
+		}
+		if next.initial.ID != 0 && s.db.Activate(next.initial.ID) != nil {
+			d.message.SetText("Could not activate the local library.")
+			return
+		}
+		s.connected(next)
+		d.Accept()
+	})
+}

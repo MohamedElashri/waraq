@@ -1,0 +1,178 @@
+package main
+
+import (
+	"maps"
+
+	qt "github.com/mappu/miqt/qt6"
+
+	"waraq/internal/store"
+)
+
+const (
+	columns  = "columns"
+	stacked  = "stacked"
+	mirrored = "mirrored"
+)
+
+// QSplitter clamps each size to the pane minimum before scaling. Use
+// weights large enough to keep the proportions even at large font sizes.
+func columnSizes() []int {
+	return []int{1700, 2500, 5800}
+}
+
+func (s *shell) layoutCommands() {
+	menu := s.menu.AddMenuWithTitle("Layout")
+	s.layoutMenu = menu
+	s.tools.configure = qt.NewQAction5("Configure Toolbar...", s.QObject)
+	s.tools.configure.SetIcon(qt.QIcon_FromTheme("configure-toolbars"))
+	s.tools.configure.OnTriggered(func() {
+		configureToolbar(s.QWidget, s.toolbarChoices(s.workspace), s.tools.defaults, s.workspace.CompactToolbar, s.applyToolbar)
+	})
+	s.menu.AddAction(s.tools.configure)
+	group := qt.NewQActionGroup(menu.QObject)
+	s.layouts = make(map[string]*qt.QAction)
+	for _, layout := range []struct{ key, label string }{
+		{columns, "Three Columns"},
+		{stacked, "Article Below Timeline"},
+		{mirrored, "Library on Right"},
+	} {
+		a := qt.NewQAction5(layout.label, menu.QObject)
+		a.SetCheckable(true)
+		group.AddAction(a)
+		menu.AddAction(a)
+		s.layouts[layout.key] = a
+		a.SetChecked(layout.key == columns)
+		a.OnTriggered(func() {
+			if layout.key != s.workspace.Layout {
+				s.savePanes()
+				s.arrangePanes(layout.key)
+			}
+		})
+	}
+	menu.AddSeparator()
+	reset := qt.NewQAction5("Reset Pane Sizes", menu.QObject)
+	reset.OnTriggered(func() {
+		delete(s.workspace.Splitters, s.workspace.Layout)
+		if s.workspace.Layout == stacked {
+			delete(s.workspace.Splitters, "vertical")
+		}
+		s.arrangePanes(s.workspace.Layout)
+	})
+	menu.AddAction(reset)
+}
+
+func (s *shell) savePanes() {
+	w := &s.workspace
+	w.Splitters[w.Layout] = s.splitter.SaveState()
+	if w.Layout == stacked {
+		w.Splitters["vertical"] = s.stack.SaveState()
+	}
+}
+
+func (s *shell) restoreWorkspace(v store.View) {
+	s.workspace = v.Workspace
+	s.workspace.Splitters = maps.Clone(v.Workspace.Splitters)
+	if s.workspace.Splitters == nil {
+		s.workspace.Splitters = make(map[string][]byte)
+	}
+	if len(s.workspace.Splitters[columns]) == 0 && len(v.Splitter) > 0 {
+		s.workspace.Splitters[columns] = v.Splitter
+	}
+	s.arrangePanes(v.Workspace.Layout)
+	s.applyToolbar(s.toolbarChoices(v.Workspace), v.Workspace.CompactToolbar)
+}
+
+func (s *shell) paneTabOrder() {
+	qt.QWidget_SetTabOrder(s.tree.QWidget, s.search.QWidget)
+	qt.QWidget_SetTabOrder(s.search.QWidget, s.list.QWidget)
+	qt.QWidget_SetTabOrder(s.list.QWidget, s.view.QWidget)
+}
+
+// Move the same three panes so layout switches never reload articles, issue
+// requests, change selection or add history entries.
+func (s *shell) arrangePanes(name string) {
+	if s.layouts[name] == nil {
+		name = columns
+	}
+	focus := s.FocusWidget()
+	bar := s.view.VerticalScrollBar()
+	pos, limit := bar.Value(), s.articleRange()
+	oldHeight := s.rowHeight()
+	top := s.list.VerticalScrollBar().Value()
+	s.SetUpdatesEnabled(false)
+	defer s.SetUpdatesEnabled(true)
+	s.workspace.Layout = name
+	s.layouts[name].SetChecked(true)
+	restore := func(split *qt.QSplitter, key string, orientation qt.Orientation, sizes []int) {
+		for i := range sizes {
+			split.SetStretchFactor(i, 1)
+		}
+		state := s.workspace.Splitters[key]
+		if len(state) == 0 || !split.RestoreState(state) || split.Orientation() != orientation {
+			split.SetOrientation(orientation)
+			split.SetSizes(sizes)
+		}
+		split.SetChildrenCollapsible(false)
+		split.Refresh()
+	}
+	if name == stacked {
+		s.splitter.AddWidget(s.stack.QWidget)
+		s.stack.AddWidget(s.listPane)
+		s.stack.AddWidget(s.readerWidget)
+		s.stack.Show()
+	} else {
+		if s.stack.Count() > 0 {
+			s.splitter.AddWidget(s.listPane)
+			s.splitter.AddWidget(s.readerWidget)
+			s.stack.Hide()
+			s.stack.SetParent(s.QWidget)
+		}
+		if name == mirrored {
+			s.splitter.InsertWidget(0, s.listPane)
+			s.splitter.InsertWidget(0, s.readerWidget)
+		} else {
+			s.splitter.InsertWidget(0, s.listPane)
+			s.splitter.InsertWidget(0, s.libraryPane)
+		}
+	}
+	s.readerWidget.Show()
+	s.listPane.SetVisible(!s.focusAction.IsChecked())
+	s.libraryPane.SetVisible(s.showLibraryAction.IsChecked() && !s.focusAction.IsChecked())
+	switch name {
+	case stacked:
+		restore(s.splitter, name, qt.Horizontal, []int{201, 995})
+		restore(s.stack, "vertical", qt.Vertical, []int{265, 425})
+	case mirrored:
+		restore(s.splitter, name, qt.Horizontal, []int{663, 328, 201})
+	default:
+		restore(s.splitter, name, qt.Horizontal, columnSizes())
+	}
+	s.paneTabOrder()
+	s.fitToolbar()
+	if focus != nil && focus.IsVisible() {
+		focus.SetFocus()
+	}
+	s.list.VerticalScrollBar().SetValue(top)
+	if oldHeight != s.rowHeight() {
+		s.resizeRows()
+	} else {
+		s.list.DoItemsLayout()
+	}
+	if limit > 0 && pos > 0 {
+		bar.SetValue(int(float64(pos)*float64(s.articleRange())/float64(limit) + 0.5))
+	}
+}
+
+// In the mirrored layout the library is to the right of the timeline.
+func (s *shell) paneKey(event *qt.QKeyEvent) qt.Key {
+	key := qt.Key(event.Key())
+	if s.workspace.Layout == mirrored {
+		switch key {
+		case qt.Key_Left:
+			return qt.Key_Right
+		case qt.Key_Right:
+			return qt.Key_Left
+		}
+	}
+	return key
+}

@@ -1,0 +1,840 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"html"
+	"net/http"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	qt "github.com/mappu/miqt/qt6"
+
+	"waraq/internal/freshrss"
+	"waraq/internal/reader"
+	"waraq/internal/store"
+)
+
+const filterType = int(qt.QTreeWidgetItem__UserType)
+
+type shell struct {
+	*qt.QMainWindow
+	splitter, stack                *qt.QSplitter
+	readerWidget                   *qt.QWidget
+	workspace                      store.Workspace
+	layouts                        map[string]*qt.QAction
+	layoutMenu                     *qt.QMenu
+	tools                          toolbarControls
+	db                             *store.DB
+	day                            time.Time
+	signIn                         *signIn
+	account                        *qt.QToolButton
+	status                         *qt.QLabel
+	accountSummary                 *qt.QAction
+	attention                      bool
+	session                        *session
+	transport                      http.RoundTripper
+	tree                           *qt.QTreeWidget
+	search                         *qt.QLineEdit
+	searchOptions                  *qt.QMenu
+	searchIcon                     *qt.QAction
+	recentSearches                 []string
+	recentActions                  [10]*qt.QAction
+	share                          *qt.QMenu
+	list                           *qt.QListWidget
+	heading, empty                 *qt.QLabel
+	view                           *qt.QTextBrowser
+	read, star, original           *qt.QToolButton
+	smaller, larger                *qt.QToolButton
+	refresh, syncButton            *qt.QToolButton
+	libraryPane, listPane          *qt.QWidget
+	previous, next                 *qt.QToolButton
+	nextUnread                     *qt.QToolButton
+	unreadOnly                     *qt.QToolButton
+	hideReadFeeds                  *qt.QAction
+	total                          *qt.QLabel
+	resetSize, copyLink            *qt.QAction
+	menu, articleMenu              *qt.QMenu
+	showLibraryAction, focusAction *qt.QAction
+	syncTimer                      *qt.QTimer
+	items                          []article
+	filters                        []filter
+	symbols                        map[string]*qt.QIcon
+	feedIcons                      map[string]*qt.QIcon
+	loadedFeedIcons                map[string]bool
+	stopIcons                      context.CancelFunc
+	timeline                       store.Timeline
+	timelineMenu                   *qt.QMenu
+	active                         int
+	current                        *article
+	appearance                     store.Appearance
+	pictures                       imageControls
+	full                           readerControls
+	find                           articleFind
+	findOpen                       *qt.QAction
+	findForward, findBackward      *qt.QAction
+	back, forward                  *qt.QAction
+	history                        readingHistory
+	bulk                           bulkControls
+	positions                      map[string]store.Positions
+}
+
+type article struct {
+	id, name, feedID, feed, folder string
+	html, text, original, author   string
+	readerHTML, readerText         string
+	positions                      store.Positions
+	published                      time.Time
+	read, starred                  bool
+}
+
+type filter struct {
+	key   string
+	node  *qt.QTreeWidgetItem
+	match func(*article) bool
+}
+
+func newShell(items []article, open func(*qt.QUrl) bool) *shell {
+	s := &shell{QMainWindow: qt.NewQMainWindow2(), splitter: qt.NewQSplitter2(), day: time.Now(), items: items, appearance: defaultAppearance(), timeline: defaultTimeline()}
+	s.SetWindowTitle("Waraq")
+	s.Resize(1200, 780)
+	s.SetCentralWidget(s.splitter.QWidget)
+	s.splitter.SetChildrenCollapsible(false)
+	s.sidebar()
+	s.articleList()
+	s.readerPane(open)
+	s.readerWidget = s.splitter.Widget(2)
+	s.stack = qt.NewQSplitter4(qt.Vertical, s.QWidget)
+	s.stack.Hide()
+	s.workspace = store.Workspace{Layout: columns, Splitters: make(map[string][]byte)}
+	s.connectionControls()
+	s.toolbar(open)
+	s.splitter.SetSizes(columnSizes())
+	s.splitter.SetStretchFactor(0, 1)
+	s.splitter.SetStretchFactor(1, 1)
+	s.splitter.SetStretchFactor(2, 1)
+	s.signIn = s.newSignIn()
+	s.OnDestroyed(func() {
+		s.cancelRequests()
+		if s.pictures.stopClear != nil {
+			s.pictures.stopClear()
+		}
+	})
+	s.OnCloseEvent(func(super func(*qt.QCloseEvent), e *qt.QCloseEvent) {
+		if !s.saveView(false) {
+			e.Ignore()
+			return
+		}
+		s.cancelRequests()
+		super(e)
+	})
+	timer := qt.NewQTimer2(s.QObject)
+	timer.OnTimeout(func() { s.checkDay(time.Now()) })
+	timer.Start(1000)
+	s.load(items)
+	s.paneTabOrder()
+	s.list.SetFocus()
+	s.OnChangeEvent(func(super func(*qt.QEvent), e *qt.QEvent) {
+		super(e)
+		if e.Type() == qt.QEvent__FontChange {
+			s.sizeTimeline()
+			s.sizeLibrary()
+			s.counts()
+			s.resizeRows()
+			s.heading.SetFont(s.Font())
+			heading(s.heading)
+			s.fitStatus()
+			s.fitToolbar()
+		}
+		if e.Type() == qt.QEvent__PaletteChange || e.Type() == qt.QEvent__FontChange {
+			if e.Type() == qt.QEvent__PaletteChange {
+				clear(s.symbols)
+				s.refreshSymbols()
+				s.styleEmpty()
+				s.sizeSearch(s.search.HasFocus())
+			}
+			s.refreshInitials()
+			s.list.Viewport().Update()
+		}
+		if e.Type() == qt.QEvent__PaletteChange && s.appearance.Theme == "System" {
+			s.rerender()
+		}
+	})
+	return s
+}
+
+func (s *shell) checkDay(now time.Time) {
+	if sameDay(s.day, now) {
+		return
+	}
+	s.day = now
+	s.counts()
+	if s.filters[s.active].key == "today" {
+		s.update(false)
+	}
+	s.list.Viewport().Update()
+}
+
+func heading(label *qt.QLabel) {
+	font := qt.NewQFont5(label.Font())
+	defer font.Delete()
+	font.SetBold(true)
+	font.SetPointSizeF(font.PointSizeF() * 1.14)
+	label.SetFont(font)
+}
+
+func (s *shell) pane(minimum int) *qt.QVBoxLayout {
+	pane := qt.NewQWidget2()
+	pane.SetMinimumWidth(minimum)
+	s.splitter.AddWidget(pane)
+	layout := qt.NewQVBoxLayout(pane)
+	layout.SetContentsMargins(0, 0, 0, 0)
+	layout.SetSpacing(0)
+	return layout
+}
+
+func (s *shell) sidebar() {
+	layout := s.pane(174)
+	s.libraryPane = s.splitter.Widget(0)
+	tree := qt.NewQTreeWidget2()
+	s.tree = tree
+	tree.SetAccessibleName("Library")
+	tree.SetHeaderHidden(true)
+	tree.SetHeaderLabels([]string{"Library", "Unread"})
+	tree.Header().SetStretchLastSection(false)
+	tree.Header().SetSectionResizeMode2(0, qt.QHeaderView__Stretch)
+	unit := tree.FontMetrics().Height()
+	tree.Header().SetMinimumSectionSize(0)
+	layout.SetContentsMargins(unit/3, 0, unit/3, 0)
+	tree.SetVerticalScrollMode(qt.QAbstractItemView__ScrollPerItem)
+	tree.SetAllColumnsShowFocus(true)
+	tree.SetSelectionMode(qt.QAbstractItemView__SingleSelection)
+	sidebarDelegate(tree)
+
+	tree.Viewport().SetBackgroundRole(qt.QPalette__Window)
+	tree.SetBackgroundRole(qt.QPalette__Window)
+	tree.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
+	tree.SetFrameShape(qt.QFrame__NoFrame)
+	layout.AddWidget(tree.QWidget)
+
+	// Only the pane with keyboard focus needs the full selection color.
+	selection := func(focused bool) {
+		palette := qt.NewQPalette()
+		defer palette.Delete()
+		if !focused {
+			base := s.Palette()
+			defer runtime.KeepAlive(base)
+			for _, group := range []qt.QPalette__ColorGroup{qt.QPalette__Active, qt.QPalette__Inactive} {
+				palette.SetBrush2(group, qt.QPalette__Highlight, base.Brush(group, qt.QPalette__Midlight))
+				palette.SetBrush2(group, qt.QPalette__HighlightedText, base.Brush(group, qt.QPalette__WindowText))
+			}
+		}
+		tree.SetPalette(palette)
+	}
+	selection(false)
+	s.libraryPane.OnChangeEvent(func(super func(*qt.QEvent), e *qt.QEvent) {
+		super(e)
+		if e.Type() == qt.QEvent__PaletteChange {
+			selection(tree.HasFocus())
+		}
+	})
+	tree.OnFocusInEvent(func(super func(*qt.QFocusEvent), e *qt.QFocusEvent) { super(e); selection(true) })
+	tree.OnFocusOutEvent(func(super func(*qt.QFocusEvent), e *qt.QFocusEvent) { super(e); selection(false) })
+	s.populateTree(nil)
+	tree.OnCurrentItemChanged(func(node, _ *qt.QTreeWidgetItem) {
+		if node != nil && node.Type() >= filterType {
+			s.active = node.Type() - filterType
+			s.unreadOnly.SetChecked(false)
+			s.filterFeeds()
+			s.update(false)
+		}
+	})
+}
+
+// Let the platform draw branches, focus and selection. Only unselected
+// counts and section headings need a quieter text color.
+func sidebarDelegate(tree *qt.QTreeWidget) {
+	delegate := qt.NewQStyledItemDelegate2(tree.QObject)
+	tree.SetItemDelegate(delegate.QAbstractItemDelegate)
+	delegate.OnInitStyleOption(func(super func(*qt.QStyleOptionViewItem, *qt.QModelIndex), opt *qt.QStyleOptionViewItem, index *qt.QModelIndex) {
+		super(opt, index)
+		if index.Flags() == qt.NoItemFlags {
+			// Use normal text contrast on non-interactive headings.
+			opt.SetState(opt.State() | qt.QStyle__State_Enabled)
+		} else if index.Column() != 1 || opt.State()&qt.QStyle__State_Selected != 0 {
+			return
+		}
+		group := qt.QPalette__Active
+		if opt.State()&qt.QStyle__State_Active == 0 {
+			group = qt.QPalette__Inactive
+		}
+		palette := opt.Palette()
+		muted := secondaryText(palette.Color(group, qt.QPalette__WindowText), palette.Color(group, qt.QPalette__Window))
+		defer muted.Delete()
+		palette.SetColor(group, qt.QPalette__Text, muted)
+		opt.SetPalette(*palette)
+		runtime.KeepAlive(palette)
+	})
+}
+
+func (s *shell) connectionControls() {
+	unit := s.FontMetrics().Height()
+	bar := s.StatusBar()
+	bar.SetSizeGripEnabled(false)
+	s.status = qt.NewQLabel3("Disconnected")
+	s.status.SetTextFormat(qt.PlainText)
+	s.status.SetIndent(unit / 2)
+	s.status.SetSizePolicy2(qt.QSizePolicy__Ignored, qt.QSizePolicy__Fixed)
+	s.status.SetWordWrap(true)
+	s.status.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
+		super(e)
+		s.fitStatus()
+	})
+	s.fitStatus()
+	s.status.SetAccessibleName("Account status")
+	bar.AddWidget2(s.status.QWidget, 1)
+	s.account = s.actionTool("Connect to FreshRSS", "Connect or disconnect your FreshRSS account", qt.QIcon_FromTheme("network-connect"), s.accountAction)
+	s.bulk.undo = s.actionTool("Undo", "Undo last flag change (Ctrl+Z)", qt.QIcon_FromTheme("edit-undo"), s.undoChange)
+	s.bulk.undo.Hide()
+	bar.AddPermanentWidget(s.bulk.undo.QWidget)
+	s.bulk.undoTimer = qt.NewQTimer2(s.QObject)
+	s.bulk.undoTimer.SetSingleShot(true)
+	s.bulk.undoTimer.OnTimeout(s.updateUndo)
+	bar.OnMessageChanged(func(string) { s.updateFooter() })
+	bar.Hide()
+	s.syncButton = s.actionTool("Sync now", "Sync now (F5). Syncs automatically every 15 minutes while signed in.", s.symbol("view-refresh"), s.syncNow)
+	s.syncButton.DefaultAction().SetEnabled(false)
+	s.syncTimer = qt.NewQTimer2(s.QObject)
+	s.syncTimer.OnTimeout(s.syncNow)
+	s.refresh = s.actionTool("Load older articles", "Load older articles (Ctrl+R)", s.symbol("view-refresh"), func() {
+		if s.session != nil {
+			s.loadOrRetry()
+			return
+		}
+		s.loadDemoArticle()
+	})
+}
+
+func (s *shell) populateTree(subs []freshrss.Subscription) {
+	tree := s.tree
+	tree.BlockSignals(true)
+	defer tree.BlockSignals(false)
+	tree.Clear()
+	s.active = 0
+	s.filters = nil
+
+	add := func(parent *qt.QTreeWidgetItem, key, name string, match func(*article) bool) *qt.QTreeWidgetItem {
+		node := qt.NewQTreeWidgetItem11([]string{name}, filterType+len(s.filters))
+		if parent == nil {
+			tree.AddTopLevelItem(node)
+		} else {
+			parent.AddChild(node)
+			parent.SetExpanded(true)
+		}
+		node.SetToolTip(0, html.EscapeString(name))
+		node.SetToolTip(1, "Unread in loaded articles")
+		node.SetTextAlignment(1, int(qt.AlignRight|qt.AlignVCenter))
+		s.filters = append(s.filters, filter{key, node, match})
+		return node
+	}
+	section := func(title string) {
+		label := qt.NewQTreeWidgetItem4(tree, []string{title})
+		// Keyboard navigation should skip headings in both directions.
+		label.SetFlags(qt.NoItemFlags)
+		label.SetFirstColumnSpanned(true)
+	}
+	section("Smart Feeds")
+	add(nil, "all", "All articles", func(*article) bool { return true })
+	add(nil, "today", "Today", func(a *article) bool { return sameDay(a.published, s.day) })
+	add(nil, "unread", "Unread", func(a *article) bool { return !a.read })
+	add(nil, "starred", "Starred", func(a *article) bool { return a.starred })
+
+	s.arrangeSmartFeeds()
+	section("Subscriptions")
+	if subs == nil && s.session == nil {
+		seen := map[string]bool{}
+		for _, a := range s.items {
+			if !seen[a.feed] {
+				seen[a.feed] = true
+				subs = append(subs, freshrss.Subscription{ID: a.feed, Title: a.feed, Folder: a.folder})
+			}
+		}
+	}
+	folders := map[string]*qt.QTreeWidgetItem{}
+	for _, sub := range subs {
+		folder := sub.Folder
+		if folders[folder] == nil {
+			label := folder
+			if label == "" {
+				label = "Uncategorized"
+			}
+			folders[folder] = add(nil, "folder:"+folder, label, func(a *article) bool { return a.folder == folder })
+		}
+		title := sub.Title
+		if title == "" {
+			title = sub.ID
+		}
+		add(folders[folder], "feed:"+sub.ID, title, func(a *article) bool {
+			if a.feedID == "" {
+				return a.feed == sub.Title && a.folder == folder
+			}
+			return a.feedID == sub.ID
+		})
+	}
+	s.sidebarSymbols()
+	s.sizeLibrary()
+	s.resetFeedIcons()
+	s.loadFeedIcons()
+	tree.SetCurrentItem(s.filters[0].node)
+}
+
+// Explicit item sizes must follow system font changes as well as startup.
+func (s *shell) sizeLibrary() {
+	tree := s.tree
+	unit := tree.FontMetrics().Height()
+	s.libraryPane.SetMinimumWidth(max(174, 9*unit))
+	tree.SetIndentation(unit * 7 / 8)
+	icons := qt.NewQSize2(unit*9/8, unit*9/8)
+	defer icons.Delete()
+	tree.SetIconSize(icons)
+	row := qt.NewQSize2(1, unit*2)
+	defer row.Delete()
+	for _, f := range s.filters {
+		f.node.SetSizeHint(0, row)
+	}
+	font := qt.NewQFont5(tree.Font())
+	defer font.Delete()
+	font.SetWeight(qt.QFont__DemiBold)
+	if font.PointSizeF() > 0 {
+		font.SetPointSizeF(font.PointSizeF() * 0.92)
+	}
+	for i := range tree.TopLevelItemCount() {
+		label := tree.TopLevelItem(i)
+		if label.Type() >= filterType {
+			continue
+		}
+		height := unit * 5 / 2
+		if i == 0 {
+			height -= unit / 2
+		}
+		size := qt.NewQSize2(1, height)
+		label.SetSizeHint(0, size)
+		size.Delete()
+		label.SetFont(0, font)
+	}
+}
+
+func sameDay(published, now time.Time) bool {
+	date := published.In(now.Location())
+	return date.Year() == now.Year() && date.YearDay() == now.YearDay()
+}
+
+func (s *shell) updateHeading() {
+	name := s.filters[s.active].node.Text(0)
+	s.searchScope()
+	s.heading.SetAccessibleName(name)
+	s.heading.SetToolTip(html.EscapeString(name))
+	s.heading.SetText(s.heading.FontMetrics().ElidedText(name, qt.ElideRight, s.heading.Width()))
+}
+
+func (s *shell) headerWidth() int {
+	return s.tools.header.MinimumSizeHint().Width() + s.total.FontMetrics().HorizontalAdvance("0000 selected")
+}
+
+func (s *shell) articleList() {
+	layout := s.pane(222)
+	s.listPane = s.splitter.Widget(1)
+	s.listPane.SetAutoFillBackground(true)
+	s.listPane.SetBackgroundRole(qt.QPalette__Base)
+	unit := s.FontMetrics().Height()
+	header := qt.NewQWidget2()
+	header.SetSizePolicy2(qt.QSizePolicy__Preferred, qt.QSizePolicy__Maximum)
+	s.tools.header, s.tools.listLayout = header, layout
+	line := qt.NewQHBoxLayout(header)
+	line.SetContentsMargins(unit*3/4, unit/8, unit/4, unit/8)
+	line.SetSpacing(unit / 6)
+	caption := qt.NewQVBoxLayout2()
+	caption.SetSpacing(0)
+	s.heading = qt.NewQLabel2()
+	s.heading.SetTextFormat(qt.PlainText)
+	s.heading.SetSizePolicy2(qt.QSizePolicy__Ignored, qt.QSizePolicy__Preferred)
+	heading(s.heading)
+	s.heading.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
+		super(e)
+		s.updateHeading()
+	})
+	caption.AddWidget(s.heading.QWidget)
+	s.total = qt.NewQLabel2()
+	s.total.SetSizePolicy2(qt.QSizePolicy__Ignored, qt.QSizePolicy__Preferred)
+	caption.AddWidget(s.total.QWidget)
+	line.AddLayout2(caption.QLayout, 1)
+	s.unreadOnly = tool("Unread", "Show only unread articles in this view", s.symbol("view-filter"))
+	s.unreadOnly.SetAccessibleName("Unread only")
+	s.unreadOnly.SetCheckable(true)
+	if !s.unreadOnly.Icon().IsNull() {
+		s.unreadOnly.SetToolButtonStyle(qt.ToolButtonIconOnly)
+	}
+	s.unreadOnly.OnClicked(func() {
+		s.update(false)
+		if s.list.IsVisible() {
+			s.list.SetFocus()
+		}
+	})
+	filters := qt.NewQHBoxLayout2()
+	filters.AddStretch()
+	filters.AddWidget(s.unreadOnly.QWidget)
+	filters.AddWidget(s.timelineOptions().QWidget)
+	line.AddLayout(filters.QLayout)
+	// At large font sizes a narrow timeline needs a separate filter row.
+	header.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
+		super(e)
+		direction := qt.QBoxLayout__LeftToRight
+		if s.listPane.IsAncestorOf(header) && e.Size().Width() < s.headerWidth() {
+			direction = qt.QBoxLayout__TopToBottom
+		}
+		line.SetDirection(direction)
+	})
+	layout.AddWidget(header)
+	s.setupSearch()
+	s.sizeTimeline()
+	s.empty = qt.NewQLabel3("No matching articles")
+	s.empty.SetAlignment(qt.AlignCenter)
+	s.styleEmpty()
+	s.empty.SetWordWrap(true)
+	s.empty.SetMargin(unit)
+	layout.AddWidget2(s.empty.QWidget, 1)
+
+	list := qt.NewQListWidget2()
+	s.list = list
+	list.SetAccessibleName("Articles")
+	list.SetSelectionMode(qt.QAbstractItemView__ExtendedSelection)
+	list.SetFrameShape(qt.QFrame__NoFrame)
+	list.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
+	list.SetVerticalScrollMode(qt.QAbstractItemView__ScrollPerPixel)
+	list.SetMouseTracking(true)
+	list.SetUniformItemSizes(true)
+	s.styleRows()
+	layout.AddWidget(list.QWidget)
+	list.OnItemSelectionChanged(s.selectionChanged)
+	s.search.OnTextChanged(func(string) { s.update(false) })
+	s.search.OnReturnPressed(func() {
+		s.rememberSearch()
+		list.SetFocus()
+		s.selectRow(list.CurrentRow())
+	})
+}
+
+func (s *shell) styleEmpty() {
+	p := s.Palette()
+	defer runtime.KeepAlive(p)
+	ink := secondaryText(p.ColorWithCr(qt.QPalette__Text), p.ColorWithCr(qt.QPalette__Base))
+	defer ink.Delete()
+	p.SetColor2(qt.QPalette__WindowText, ink)
+	s.empty.SetPalette(p)
+}
+
+func (s *shell) sizeTimeline() {
+	unit := s.FontMetrics().Height()
+	s.listPane.SetMinimumWidth(max(222, 10*unit))
+	s.search.SetMinimumHeight(2 * unit)
+	s.search.SetMinimumWidth(7 * unit)
+	s.sizeSearch(s.search.HasFocus())
+}
+
+// The custom delegate paints metadata that a screen reader cannot infer
+// from the title alone.
+func (a *article) labelRow(row *qt.QListWidgetItem) {
+	state := "Unread"
+	if a.read {
+		state = "Read"
+	}
+	if a.starred {
+		state += ", starred"
+	}
+	label := qt.NewQVariant14(fmt.Sprintf("%s, %s, %s, %s", a.name, a.feed, a.published.Local().Format("2 Jan 2006, 15:04"), state))
+	defer label.Delete()
+	row.SetData(int(qt.AccessibleTextRole), label)
+}
+
+// load accepts a newest-first snapshot. Reuse the document when its article
+// hasn't changed, even if another row has taken its old position.
+func (s *shell) load(items []article) {
+	items = s.ordered(items)
+	scroll := s.list.VerticalScrollBar()
+	old := scroll.Value()
+	// Keep the first visible article at the same offset when a refresh
+	// inserts rows above it. At the top, show new arrivals immediately.
+	var anchorID string
+	var offset int
+	if old > 0 && s.list.Count() == len(s.items) {
+		if top := s.list.ItemAt2(0, 0); top != nil {
+			anchorID = s.items[s.list.Row(top)].id
+			offset = s.list.VisualItemRect(top).Top()
+		}
+	}
+	// A flag-only refresh should leave the existing Qt rows, selection
+	// model and accessibility objects in place.
+	prior := s.items
+	reuse := s.current != nil && s.list.Count() == len(items) && slices.EqualFunc(prior, items, func(a, b article) bool { return a.id == b.id })
+	s.list.BlockSignals(true)
+	if !reuse && s.list.Count() > 0 {
+		s.list.Clear()
+	}
+	var anchor *qt.QListWidgetItem
+	s.items = items
+	previous := s.current
+	s.current = nil
+	size := qt.NewQSize2(1, s.rowHeight())
+	defer size.Delete()
+	for i := range items {
+		a := &items[i]
+		var row *qt.QListWidgetItem
+		if reuse {
+			row = s.list.Item(i)
+		} else {
+			row = qt.NewQListWidgetItem7(a.name, s.list)
+			row.SetSizeHint(size)
+		}
+		if anchorID != "" && a.id == anchorID {
+			anchor = row
+		}
+		if !reuse || prior[i].name != a.name {
+			row.SetText(a.name)
+			row.SetToolTip(html.EscapeString(a.name))
+		}
+		if !reuse || prior[i] != *a {
+			a.labelRow(row)
+		}
+		if previous != nil && previous.id == a.id {
+			s.current = a
+			// A refresh snapshot can predate the completion of a page request.
+			if a.original == previous.original && a.readerHTML == "" {
+				a.readerHTML, a.readerText = previous.readerHTML, previous.readerText
+			}
+			if previous.original != a.original && s.full.page.on {
+				// A stale Reader View must not override the saved feed offset.
+				s.render()
+			} else if previous.feedID != a.feedID || previous.original != a.original || previous.html != a.html || previous.name != a.name || previous.feed != a.feed || previous.author != a.author || !previous.published.Equal(a.published) {
+				s.rerender()
+			}
+		}
+		if pos, ok := s.positions[a.id]; ok && a.readerHTML == "" && pos.Reader.Max != 0 {
+			pos.Reader = store.Position{}
+			s.positions[a.id] = pos
+		}
+	}
+	s.list.BlockSignals(false)
+	s.pruneHistory()
+	s.update(true)
+	if anchor != nil && !anchor.IsHidden() {
+		s.list.DoItemsLayout()
+		scroll.SetValue(scroll.Value() + s.list.VisualItemRect(anchor).Top() - offset)
+	} else if previous != nil && s.current != nil && previous.id == s.current.id {
+		s.list.DoItemsLayout()
+		scroll.SetValue(old)
+	}
+}
+
+// A filter change may preview a match. Refreshes and flag changes keep the
+// article open even when it no longer has a row in the filtered list.
+func (s *shell) update(keepOpen bool) {
+	s.list.BlockSignals(true)
+	if keepOpen {
+		s.counts()
+	} else {
+		s.bulk.selected = nil
+	}
+	filter := s.filters[s.active]
+	query := strings.ToLower(strings.TrimSpace(s.search.Text()))
+	only := s.unreadOnly.IsChecked()
+	s.unreadOnly.SetVisible(filter.key != "unread")
+	first, selected, matches, unread := -1, -1, 0, 0
+	for i := range s.items {
+		a := &s.items[i]
+		show := (!only || !a.read) && filter.match(a) && (query == "" || strings.Contains(strings.ToLower(a.name+" "+a.text), query) || strings.Contains(a.readerText, query))
+		row := s.list.Item(i)
+		row.SetHidden(!show)
+		if !show {
+			continue
+		}
+		matches++
+		if !a.read {
+			unread++
+		}
+		if first < 0 {
+			first = i
+		}
+		if a == s.current {
+			selected = i
+		}
+	}
+	title := fmt.Sprintf("%s  (%d)", filter.node.Text(0), matches)
+	s.updateHeading()
+	s.total.SetText(fmt.Sprintf("%d unread", unread))
+	if query != "" {
+		if matches == 1 {
+			s.total.SetText("1 result")
+		} else {
+			s.total.SetText(fmt.Sprintf("%d results", matches))
+		}
+	} else if unread == 0 && matches > 0 {
+		s.total.SetText("All read")
+	}
+	s.bulk.summary = s.total.Text()
+	s.bulk.matches, s.bulk.unread = matches, unread
+	s.total.SetToolTip(html.EscapeString(title))
+	s.heading.SetToolTip(html.EscapeString(title))
+	if matches == 0 {
+		switch {
+		case query != "":
+			s.empty.SetText("No matching articles\nClear the search or try another term.")
+		case only || filter.key == "unread":
+			s.empty.SetText("All caught up\nNo unread articles in this view.")
+		case filter.key == "starred":
+			s.empty.SetText("No starred articles\nPress S on an article to save it here.")
+		case filter.key == "today":
+			s.empty.SetText("No articles published today")
+		case strings.HasPrefix(filter.key, "folder:"):
+			s.empty.SetText("No cached articles in this folder")
+		case strings.HasPrefix(filter.key, "feed:"):
+			s.empty.SetText("No cached articles in this feed")
+		default:
+			s.empty.SetText("No articles in this view")
+		}
+	}
+	s.empty.SetVisible(matches == 0)
+	s.list.SetVisible(matches != 0)
+	if selected < 0 && (!keepOpen || s.current == nil) {
+		selected = first
+		s.leaveArticle()
+		s.current = nil
+		if first >= 0 {
+			s.current = &s.items[first]
+		}
+		s.render()
+	}
+	if !keepOpen && s.readerMatch(query) && !s.full.page.on {
+		s.switchReader()
+	}
+	s.restoreSelection(selected)
+	s.list.BlockSignals(false)
+	s.list.Viewport().Update()
+	s.updateActions()
+}
+
+// Count the whole cache once, even when there are many subscriptions.
+func (s *shell) counts() {
+	counts := make(map[string]int, len(s.filters))
+	for i := range s.items {
+		a := &s.items[i]
+		if a.read {
+			continue
+		}
+		counts["all"]++
+		counts["unread"]++
+		if sameDay(a.published, s.day) {
+			counts["today"]++
+		}
+		if a.starred {
+			counts["starred"]++
+		}
+		counts["folder:"+a.folder]++
+		feed := a.feedID
+		if feed == "" && s.session == nil {
+			feed = a.feed
+		}
+		counts["feed:"+feed]++
+	}
+	// Reserve enough room for the largest count, including large offline caches.
+	metrics := s.tree.FontMetrics()
+	width := metrics.HorizontalAdvance(fmt.Sprint(max(99, counts["all"]))) + metrics.Height()*3/4
+	if width != s.tree.ColumnWidth(1) {
+		s.tree.SetColumnWidth(1, width)
+	}
+	for _, f := range s.filters {
+		count := ""
+		if n := counts[f.key]; n > 0 {
+			count = fmt.Sprint(n)
+		}
+		if count == f.node.Text(1) && f.node.Data(0, int(qt.AccessibleTextRole)).IsValid() {
+			continue
+		}
+		f.node.SetText(1, count)
+		label := qt.NewQVariant14(fmt.Sprintf("%s, %d unread", f.node.Text(0), counts[f.key]))
+		f.node.SetData(0, int(qt.AccessibleTextRole), label)
+		label.Delete()
+	}
+	s.filterFeeds()
+}
+
+// Keep the current feed and its folder reachable after the last unread
+// article is opened. Smart feeds are always available.
+func (s *shell) filterFeeds() {
+	hide := s.hideReadFeeds.IsChecked()
+	parentIndex := -1
+	if parent := s.filters[s.active].node.Parent(); parent != nil {
+		parentIndex = parent.Type() - filterType
+	}
+	for i, f := range s.filters {
+		if !strings.HasPrefix(f.key, "feed:") && !strings.HasPrefix(f.key, "folder:") {
+			continue
+		}
+		selected := i == s.active || i == parentIndex
+		hidden := hide && !selected && f.node.Text(1) == ""
+		if f.node.IsHidden() != hidden {
+			f.node.SetHidden(hidden)
+		}
+	}
+}
+
+func (s *shell) updateActions() {
+	s.readerActions()
+	s.updateHistoryActions()
+	s.findOpen.SetEnabled(s.current != nil)
+	s.findForward.SetEnabled(s.current != nil)
+	s.findBackward.SetEnabled(s.current != nil)
+	a := s.current
+	s.focusAction.SetEnabled(a != nil)
+	if a == nil {
+		s.focusAction.SetChecked(false)
+	}
+	s.updateFlagActions()
+	hasLink := a != nil && reader.WebLink(a.original)
+	s.original.DefaultAction().SetEnabled(hasLink)
+	s.copyLink.SetEnabled(hasLink)
+	s.share.MenuAction().SetEnabled(hasLink)
+	s.previous.DefaultAction().SetEnabled(s.adjacent(-1) >= 0)
+	s.next.DefaultAction().SetEnabled(s.adjacent(1) >= 0)
+	s.nextUnread.DefaultAction().SetEnabled(s.unreadRow() >= 0)
+}
+
+func (s *shell) previewRow(row int) bool {
+	if row < 0 || row >= len(s.items) || s.list.Item(row).IsHidden() {
+		return false
+	}
+	a := &s.items[row]
+	if s.current != a {
+		s.leaveArticle()
+		s.current = a
+		s.render()
+	}
+	return true
+}
+
+func (s *shell) selectRow(row int) {
+	if s.bulk.saving || !s.previewRow(row) {
+		return
+	}
+	s.bulk.selected = nil
+	if s.session != nil && s.session.readerFeeds[s.current.feedID] && !s.full.page.on && s.full.page.cancel == nil {
+		s.toggleReader()
+	}
+	s.recordVisit()
+	if s.current.read {
+		s.update(true)
+	} else {
+		s.change(freshrss.Read, true)
+	}
+}

@@ -1,0 +1,208 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	qt "github.com/mappu/miqt/qt6"
+
+	"waraq/internal/freshrss"
+	"waraq/internal/store"
+)
+
+// Retain edits until the entire refresh finishes, even after FreshRSS has
+// acknowledged them and they have left the durable upload queue.
+type refresh struct {
+	edits  []store.Edit
+	saving bool
+}
+
+type flags struct{ read, starred bool }
+
+func fetchChanges(ctx context.Context, client *freshrss.Client, known map[string]flags) (store.Library, error) {
+	var result store.Library
+	subs, err := client.Subscriptions(ctx)
+	if err != nil {
+		return result, err
+	}
+	result.Subscriptions = subs
+
+	// Catch up across page boundaries after a burst of new articles. Keep
+	// the reader's separate continuation for manually loading older pages.
+	received := make(map[string]bool)
+	cursors := make(map[string]bool)
+	for cursor := ""; ; {
+		if cursors[cursor] {
+			return store.Library{}, errors.New("repeated reading list continuation")
+		}
+		cursors[cursor] = true
+		p, err := client.ReadingList(ctx, 100, cursor)
+		if err != nil {
+			return store.Library{}, err
+		}
+		overlap := false
+		var fresh []freshrss.Item
+		for _, a := range p.Items {
+			if a.Categories == nil {
+				return store.Library{}, errors.New("missing FreshRSS article flags")
+			}
+			if _, ok := known[a.ID]; ok {
+				overlap = true
+			}
+			if !received[a.ID] {
+				fresh = append(fresh, a)
+				received[a.ID] = true
+			}
+		}
+		result.Articles = append(result.Articles, cacheItems(fresh)...)
+		if overlap || p.Continuation == "" {
+			break
+		}
+		if len(fresh) == 0 {
+			return store.Library{}, errors.New("FreshRSS reading list did not advance")
+		}
+		cursor = p.Continuation
+	}
+
+	unread, starred, err := client.FlagIDs(ctx)
+	if err != nil {
+		return store.Library{}, err
+	}
+	// A missing ID may mean a truncated list. Verify differences against
+	// actual item categories, and leave removed or omitted items untouched.
+	var ids []string
+	for id, local := range known {
+		if !received[id] && ((!local.read) != unread[id] || local.starred != starred[id]) {
+			ids = append(ids, id)
+		}
+	}
+	for id := range unread {
+		if _, ok := known[id]; !ok && !received[id] {
+			ids = append(ids, id)
+		}
+	}
+	for id := range starred {
+		if _, ok := known[id]; !ok && !received[id] && !unread[id] {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	items, err := client.Items(ctx, ids)
+	if err != nil {
+		return store.Library{}, err
+	}
+	result.Articles = append(result.Articles, cacheItems(items)...)
+	return result, nil
+}
+
+func (r *refresh) protect(rows []store.Article) {
+	if len(r.edits) == 0 {
+		return
+	}
+	byID := make(map[string]*store.Article, len(rows))
+	for i := range rows {
+		byID[rows[i].ID] = &rows[i]
+	}
+	for _, e := range r.edits {
+		if a := byID[e.ID]; a != nil {
+			if e.Flag == freshrss.Read {
+				a.Read = e.Value
+			} else {
+				a.Starred = e.Value
+			}
+		}
+	}
+}
+
+func (s *shell) syncNow() {
+	c := s.session
+	if c == nil || c.client == nil || c.ctx.Err() != nil || c.syncing != nil || (c.busy && c.more) || errors.Is(c.failure, freshrss.ErrAuth) {
+		return
+	}
+	// Include pending writes even if their retries complete before the pull.
+	r := &refresh{edits: slices.Clone(c.pending)}
+	if c.failure != nil {
+		c.failure = nil
+		c.more = false // Keep the manual cursor, but retry uploads before paging.
+	}
+	c.syncing = r
+	c.syncFailure = nil
+	s.runNext()
+	known := make(map[string]flags, len(s.items))
+	for _, a := range s.items {
+		known[a.id] = flags{a.read, a.starred}
+	}
+	client := c.client
+	background(c.ctx, func(ctx context.Context) (store.Library, error) {
+		return fetchChanges(ctx, client, known)
+	}, func(changes store.Library, err error) {
+		if err != nil {
+			s.finishSync(store.Library{}, err)
+			return
+		}
+		// New edits still commit locally during the SQLite merge. Defer their
+		// uploads until the merge has seen their pending rows.
+		r.saving = true
+		r.protect(changes.Articles)
+		background(c.ctx, func(ctx context.Context) (store.Library, error) {
+			return s.db.Refresh(ctx, c.account, changes.Subscriptions, changes.Articles)
+		}, s.finishSync)
+	})
+}
+
+func (s *shell) finishSync(lib store.Library, err error) {
+	c := s.session
+	r := c.syncing
+	c.syncing = nil
+	c.syncFailure = err
+	s.stopExpiredRequests(err)
+	if err == nil {
+		r.protect(lib.Articles)
+		if !slices.Equal(c.subs, lib.Subscriptions) {
+			c.subs = lib.Subscriptions
+			s.refreshTree(c.subs)
+		}
+		s.load(articles(c.subs, lib.Articles))
+	}
+	if c.failure != nil {
+		s.refresh.DefaultAction().SetEnabled(true)
+		return
+	}
+	s.runNext()
+}
+
+// Only preserve navigation within this account. The selected feed and the
+// first visible row can differ when browsing a long subscription list.
+func (s *shell) refreshTree(subs []freshrss.Subscription) {
+	active := s.filters[s.active].key
+	offset := s.tree.VerticalScrollBar().Value()
+	top := ""
+	if node := s.tree.ItemAt2(0, 0); node != nil && node.Type() >= filterType {
+		top = s.filters[node.Type()-filterType].key
+	}
+	collapsed := make(map[string]bool)
+	for _, f := range s.filters {
+		if f.node.ChildCount() > 0 && !f.node.IsExpanded() {
+			collapsed[f.key] = true
+		}
+	}
+
+	s.populateTree(subs)
+	s.selectScope(active)
+	var anchor *qt.QTreeWidgetItem
+	for _, f := range s.filters {
+		if collapsed[f.key] {
+			f.node.SetExpanded(false)
+		}
+		if f.key == top {
+			anchor = f.node
+		}
+	}
+	s.tree.DoItemsLayout()
+	if anchor != nil && (anchor.Parent() == nil || anchor.Parent().IsExpanded()) {
+		s.tree.ScrollToItem2(anchor, qt.QAbstractItemView__PositionAtTop)
+	} else {
+		s.tree.VerticalScrollBar().SetValue(offset)
+	}
+}

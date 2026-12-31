@@ -132,6 +132,7 @@ func checkSync(t *testing.T) {
 	if err != nil || len(saved.Articles) != 4 || len(saved.Subscriptions) != 0 || len(s.items) != 4 || s.syncButton.Text() != "Retry sync" || !s.syncButton.IsEnabled() {
 		t.Fatal("failed second page must leave the entire library intact and allow retry")
 	}
+	s.star.Click()
 	s.syncButton.Click()
 	waitForGUI(t, func() bool {
 		select {
@@ -142,7 +143,10 @@ func checkSync(t *testing.T) {
 		}
 	})
 	s.syncNow()
-	s.star.Click()
+	if len(edits) != 0 || !s.uploadTimer.IsActive() || len(c.pending) != 1 {
+		t.Fatal("manual refresh bypassed the upload delay")
+	}
+	expireUploads(s)
 	key := qt.NewQKeyEvent(qt.QEvent__KeyPress, int(qt.Key_J), qt.NoModifier)
 	defer key.Delete()
 	qt.QCoreApplication_SendEvent(s.list.QObject, key.QEvent)
@@ -150,12 +154,17 @@ func checkSync(t *testing.T) {
 	s.read.Click()
 	s.read.Click()
 	s.view.VerticalScrollBar().SetValue(180)
-	if s.current.id != second || !s.current.read || len(c.pending) != 4 || !s.items[0].starred || !strings.Contains(s.view.ToPlainText(), "Long article.") || s.view.VerticalScrollBar().Value() != 180 {
+	if s.current.id != second || !s.current.read || len(c.pending) != 2 || len(c.syncing.edits) != 4 || !s.items[0].starred || !strings.Contains(s.view.ToPlainText(), "Long article.") || s.view.VerticalScrollBar().Value() != 180 {
 		t.Fatal("stalled sync or acknowledgement blocked navigation or local edits")
 	}
 	close(ack)
+	waitForGUI(t, func() bool { return !c.busy })
+	if len(edits) != 1 || len(c.pending) != 1 || !s.uploadTimer.IsActive() {
+		t.Fatal("newer edits must get their own full minute")
+	}
+	expireUploads(s)
 	waitForGUI(t, func() bool { return len(c.pending) == 0 })
-	if len(edits) != 4 || c.syncing == nil {
+	if len(edits) != 2 || <-edits != first || <-edits != second || c.syncing == nil {
 		t.Fatal("edits were blocked by the stalled refresh")
 	}
 	close(release)

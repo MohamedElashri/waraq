@@ -170,6 +170,7 @@ func (s *shell) stopExpiredRequests(err error) {
 }
 
 func (s *shell) cancelRequests() {
+	s.uploadTimer.Stop()
 	s.stopUpdateCheck()
 	s.cancelFeedIcons()
 	s.full.page.stop()
@@ -209,14 +210,19 @@ func (s *shell) accountAction() {
 
 func (s *shell) enqueue(edits []store.Edit, changed map[string]bool) {
 	c := s.session
-	if c.client == nil {
-		// With no writes in flight only the latest desired value matters.
-		c.pending = slices.DeleteFunc(c.pending, func(e store.Edit) bool { return changed[e.ID] && e.Flag == edits[0].Flag })
-	}
+	// SQLite keeps one intent per article and flag. A reversal can cancel
+	// an unsent intent, but still needs to protect the local view on refresh.
+	c.pending = slices.DeleteFunc(c.pending, func(e store.Edit) bool {
+		return changed[e.ID] && e.Flag == edits[0].Flag
+	})
 	if c.syncing != nil {
 		c.syncing.edits = append(c.syncing.edits, edits...)
 	}
-	c.pending = append(c.pending, edits...)
+	for _, edit := range edits {
+		if edit.Revision != 0 {
+			c.pending = append(c.pending, edit)
+		}
+	}
 	s.runNext()
 }
 
@@ -251,8 +257,10 @@ func (s *shell) setRefreshCommand(text, tip string) {
 	action.SetToolTip(tip)
 }
 
-// Serialize uploads and history pages, allowing retries after a failed page.
+// Uploads are serialized in revision order. A waiting edit must not block
+// downloads, and neither a manual refresh nor a reconnect skips the delay.
 func (s *shell) runNext() {
+	s.uploadTimer.Stop()
 	c := s.session
 	if c == nil || c.ctx.Err() != nil {
 		return
@@ -274,8 +282,12 @@ func (s *shell) runNext() {
 		return
 	}
 	if len(c.pending) > 0 {
-		s.upload(c, c.pending[0])
-		return
+		wait := c.pending[0].UploadAt - time.Now().UnixMilli()
+		if wait <= 0 {
+			s.upload(c, c.pending[0])
+			return
+		}
+		s.uploadTimer.Start(int(min(wait, time.Minute.Milliseconds())))
 	}
 	if c.syncing != nil {
 		s.setStatus("Syncing...", true)
@@ -300,6 +312,8 @@ func (s *shell) runNext() {
 	if c.syncFailure != nil {
 		s.setStatus("Sync failed. Cached articles available.", true)
 		s.syncButton.DefaultAction().SetText("Retry sync")
+	} else if len(c.pending) > 0 {
+		s.setStatus("Saved locally. Changes sync after one minute.", true)
 	} else if c.unsaved {
 		s.setStatus("Keyring unavailable. Signed in for this session only.", true)
 	} else {
@@ -315,6 +329,10 @@ func (s *shell) upload(c *session, action store.Edit) {
 	s.setStatus("Syncing changes...", true)
 	client := c.client
 	background(c.ctx, func(ctx context.Context) (struct{}, error) {
+		claimed, err := s.db.Claim(ctx, c.account, action.Revision)
+		if err != nil || !claimed {
+			return struct{}{}, err
+		}
 		if err := client.SetFlag(ctx, action.ID, action.Flag, action.Value); err != nil {
 			return struct{}{}, err
 		}
@@ -335,7 +353,10 @@ func (s *shell) upload(c *session, action store.Edit) {
 			}
 			return
 		}
-		c.pending = c.pending[1:]
+		// A later edit may have replaced this revision during the request.
+		if len(c.pending) > 0 && c.pending[0].Revision == action.Revision {
+			c.pending = c.pending[1:]
+		}
 		s.runNext()
 	})
 }

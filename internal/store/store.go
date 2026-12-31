@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 
@@ -37,6 +38,7 @@ type Edit struct {
 	Revision int64
 	ID, Flag string
 	Value    bool
+	UploadAt int64 // Unix milliseconds. Zero for changes queued before schema v7.
 }
 
 // Appearance is embedded so existing layout JSON keeps its FontSize key.
@@ -204,6 +206,13 @@ const schemaV6 = `
 ALTER TABLE feeds ADD COLUMN icon_url TEXT NOT NULL DEFAULT '';
 PRAGMA user_version=6;`
 
+// NULL means an upload may already have reached FreshRSS. This includes
+// pre-v7 edits, which did not distinguish waiting from attempted writes.
+const schemaV7 = `
+ALTER TABLE edits ADD COLUMN original INTEGER;
+ALTER TABLE edits ADD COLUMN upload_at INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version=7;`
+
 func (s *DB) migrate() (err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -244,7 +253,12 @@ func (s *DB) migrate() (err error) {
 		if _, err = tx.Exec(schemaV6); err != nil {
 			return err
 		}
+		fallthrough
 	case 6:
+		if _, err = tx.Exec(schemaV7); err != nil {
+			return err
+		}
+	case 7:
 	default:
 		return fmt.Errorf("unsupported library version %d", version)
 	}
@@ -322,7 +336,7 @@ func (s *DB) Change(account int64, id, flag string, value bool) (Edit, error) {
 }
 
 // ChangeMany commits the visible flags and upload intents together for distinct
-// article IDs. Each replacement gets a new revision, even for the same value.
+// article IDs. A zero revision means there is no longer anything to upload.
 func (s *DB) ChangeMany(ctx context.Context, account int64, ids []string, flag string, value bool) (edits []Edit, err error) {
 	column := "is_read"
 	switch flag {
@@ -340,21 +354,51 @@ func (s *DB) ChangeMany(ctx context.Context, account int64, ids []string, flag s
 		return nil, err
 	}
 	defer rollback(tx, &err)
+	previous, err := tx.PrepareContext(ctx, `SELECT a.`+column+`,e.original,coalesce(e.revision,0),coalesce(e.upload_at,0)
+		FROM articles a LEFT JOIN edits e ON e.account=a.account AND e.article=a.id AND e.flag=?
+		WHERE a.account=? AND a.id=?`)
+	if err != nil {
+		return nil, err
+	}
 	update, err := tx.PrepareContext(ctx, "UPDATE articles SET "+column+"=? WHERE account=? AND id=?")
 	if err != nil {
 		return nil, err
 	}
-	queue, err := tx.PrepareContext(ctx, "INSERT OR REPLACE INTO edits(account,article,flag,value) VALUES(?,?,?,?)")
+	queue, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO edits(account,article,flag,value,original,upload_at)
+		VALUES(?,?,?,?,?,?)`)
 	if err != nil {
 		return nil, err
 	}
+	cancel, err := tx.PrepareContext(ctx, "DELETE FROM edits WHERE account=? AND revision=?")
+	if err != nil {
+		return nil, err
+	}
+	uploadAt := time.Now().Add(time.Minute).UnixMilli()
 	edits = make([]Edit, len(ids))
 	for i, id := range ids {
+		edit := Edit{ID: id, Flag: flag, Value: value}
+		var current bool
+		var original sql.NullBool
+		if err := previous.QueryRowContext(ctx, flag, account, id).Scan(&current, &original, &edit.Revision, &edit.UploadAt); err != nil {
+			return nil, err
+		}
+		if current == value {
+			edits[i] = edit // Repeating the same intent does not restart its timer.
+			continue
+		}
 		if _, err := update.ExecContext(ctx, value, account, id); err != nil {
 			return nil, err
 		}
-		// The edits foreign key rejects missing articles in this account.
-		result, err := queue.ExecContext(ctx, account, id, flag, value)
+		if edit.Revision == 0 {
+			original = sql.NullBool{Bool: current, Valid: true}
+		} else if original.Valid && original.Bool == value {
+			if _, err := cancel.ExecContext(ctx, account, edit.Revision); err != nil {
+				return nil, err
+			}
+			edits[i] = Edit{ID: id, Flag: flag, Value: value}
+			continue
+		}
+		result, err := queue.ExecContext(ctx, account, id, flag, value, original, uploadAt)
 		if err != nil {
 			return nil, err
 		}
@@ -362,12 +406,23 @@ func (s *DB) ChangeMany(ctx context.Context, account int64, ids []string, flag s
 		if err != nil {
 			return nil, err
 		}
-		edits[i] = Edit{Revision: revision, ID: id, Flag: flag, Value: value}
+		edits[i] = Edit{Revision: revision, ID: id, Flag: flag, Value: value, UploadAt: uploadAt}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return edits, nil
+}
+
+// Claim records a possible upload before contacting FreshRSS. A stale
+// callback must skip a revision that was cancelled or replaced while waiting.
+func (s *DB) Claim(ctx context.Context, account, revision int64) (bool, error) {
+	result, err := s.db.ExecContext(ctx, "UPDATE edits SET original=NULL WHERE account=? AND revision=?", account, revision)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
 }
 
 func (s *DB) Acknowledge(ctx context.Context, account, revision int64) error {

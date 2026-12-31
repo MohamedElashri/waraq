@@ -133,9 +133,9 @@ func (s *shell) startSync(flagsOnly bool) {
 		// New edits still commit locally during the SQLite merge. Defer their
 		// uploads until the merge has seen their pending rows.
 		r.saving = true
-		r.protect(changes.Articles)
+		protected := slices.Clone(r.edits)
 		background(c.ctx, func(ctx context.Context) (store.Library, error) {
-			return s.db.Refresh(ctx, c.account, changes.Subscriptions, changes.Articles)
+			return s.db.Refresh(ctx, c.account, changes.Subscriptions, changes.Articles, protected...)
 		}, s.finishSync)
 	})
 }

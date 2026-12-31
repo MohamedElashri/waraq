@@ -57,6 +57,10 @@ To sign in, enable API access in FreshRSS and enter your server URL, username
 and **API password**. The desktop keyring can save your sign-in. The local
 article cache is unencrypted.
 
+Read and star changes are saved locally right away. Waraq waits one minute
+before uploading each change, even with **Sync Now**. Reverse it during that
+minute to cancel the upload.
+
 Waraq downloads all available articles in the background by default. Choose
 **Article History** at sign-in or under **Menu > Account** to limit read history
 by article count or days. The setting applies to all accounts. Syncing or

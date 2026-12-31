@@ -132,6 +132,15 @@ func checkConnection(t *testing.T) {
 	}
 
 	s.list.ItemClicked(s.list.CurrentItem())
+	if !s.current.read || len(c.pending) != 1 || !s.uploadTimer.IsActive() || s.uploadTimer.Interval() < 59000 || len(edits) != 0 {
+		t.Fatal("opening should save immediately and allow a minute to reverse the change")
+	}
+	s.star.Click()
+	s.star.Click()
+	if s.current.starred || len(c.pending) != 1 || len(edits) != 0 {
+		t.Fatal("reversing a star must cancel just that upload")
+	}
+	expireUploads(s)
 	wait(func() bool { return c.failure != nil })
 	checkRefreshTip("Retry uploading changes (Ctrl+R)")
 	if s.refresh.Text() != "Retry" || !s.current.read || len(c.pending) != 1 {
@@ -141,8 +150,9 @@ func checkConnection(t *testing.T) {
 	wait(func() bool { return len(c.pending) == 0 })
 	checkRefreshTip("Reconnect or retry (Ctrl+R)")
 	s.star.Click()
-	s.star.Click()
+	expireUploads(s)
 	wait(func() bool { return c.failure != nil })
+	s.star.Click()
 	checkRefreshTip("Sign in again (Ctrl+R)")
 	if s.refresh.Text() != "Sign in again" || s.current.starred {
 		t.Fatal("session expiry lost the latest toggle")
@@ -152,6 +162,11 @@ func checkConnection(t *testing.T) {
 		t.Fatal("reauthentication must stay on the same account")
 	}
 	d.saved.Click()
+	wait(func() bool { return c.failure == nil })
+	if len(c.pending) != 1 || !s.uploadTimer.IsActive() || s.current.starred {
+		t.Fatal("reauthentication must retain the delayed corrective edit")
+	}
+	expireUploads(s)
 	wait(func() bool { return len(c.pending) == 0 })
 	close(edits)
 	var got []string
@@ -159,7 +174,7 @@ func checkConnection(t *testing.T) {
 		got = append(got, e)
 	}
 	read, star := "user/-/state/com.google/read", "user/-/state/com.google/starred"
-	want := []string{"1:" + read + ":", "1:" + read + ":", "1:" + star + ":", "1:" + star + ":", "1::" + star}
+	want := []string{"1:" + read + ":", "1:" + read + ":", "1:" + star + ":", "1::" + star}
 	if !slices.Equal(got, want) {
 		t.Fatalf("unexpected edit order: %v", got)
 	}
@@ -191,11 +206,16 @@ func checkConnection(t *testing.T) {
 	}
 	s.read.Click()
 	s.read.Click()
+	if len(s.session.pending) != 0 {
+		t.Fatal("reversed offline edit should not be uploaded")
+	}
+	s.read.Click()
 	s.star.Click()
+	deadline := s.session.pending[0].UploadAt
 	s.search.SetText("first")
 	restart()
 	defer s.Delete()
-	if len(s.session.pending) != 2 || !s.current.starred || !s.current.read {
+	if len(s.session.pending) != 2 || !s.current.starred || s.current.read || s.session.pending[0].UploadAt != deadline {
 		t.Fatal("expected latest pending value per flag")
 	}
 	uploaded := make(chan string, 4)
@@ -214,11 +234,16 @@ func checkConnection(t *testing.T) {
 	}
 	d.saved.Click()
 	wait(func() bool { return s.session.client != nil && !s.session.busy })
+	if !s.uploadTimer.IsActive() || len(uploaded) != 0 || s.session.pending[0].UploadAt != deadline {
+		t.Fatal("reconnect changed the upload deadline")
+	}
+	expireUploads(s)
+	wait(func() bool { return len(s.session.pending) == 0 })
 	lib, err := db.Restore(t.Context())
-	if err != nil || len(lib.Pending) != 0 || len(uploaded) != 2 || <-uploaded != "1:"+read+":" || <-uploaded != "1:"+star+":" {
+	if err != nil || len(lib.Pending) != 0 || len(uploaded) != 2 || <-uploaded != "1::"+read || <-uploaded != "1:"+star+":" {
 		t.Fatal("reconnect did not upload and acknowledge the latest offline edits")
 	}
-	if !s.current.starred || !s.current.read || s.current.name != "Orbit" || s.search.Text() != "first" || len(s.items) != 2 {
+	if len(older) != 0 || !s.current.starred || s.current.read || s.current.name != "Orbit" || s.search.Text() != "first" || len(s.items) != 2 {
 		t.Fatal("reconnect overwrote the local edits or view")
 	}
 	s.search.Clear()
@@ -309,4 +334,13 @@ func writeResponse(t *testing.T, w http.ResponseWriter, body string) {
 	if _, err := io.WriteString(w, body); err != nil {
 		t.Error(err)
 	}
+}
+
+// Exercise the real single-shot timer without waiting a minute per edit.
+// Move only the in-memory deadlines, keeping the persisted values intact.
+func expireUploads(s *shell) {
+	for i := range s.session.pending {
+		s.session.pending[i].UploadAt = time.Now().UnixMilli() + 10
+	}
+	s.runNext()
 }

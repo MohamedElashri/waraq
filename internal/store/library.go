@@ -133,7 +133,8 @@ func insertArticles(ctx context.Context, tx *sql.Tx, id int64, items []Article, 
 	for _, a := range items {
 		args := []any{id, a.ID, a.FeedID, a.Feed, a.Title, a.Author, a.HTML, a.Text, a.URL, a.Published, a.Read, a.Starred}
 		if refresh {
-			args = append(args, keep[key{a.ID, freshrss.Read}], freshrss.Read, keep[key{a.ID, freshrss.Starred}], freshrss.Starred)
+			args = append(args, a.MissingFlags || keep[key{a.ID, freshrss.Read}], freshrss.Read,
+				a.MissingFlags || keep[key{a.ID, freshrss.Starred}], freshrss.Starred)
 		}
 		if _, err := stmt.ExecContext(ctx, args...); err != nil {
 			return errors.Join(err, stmt.Close())

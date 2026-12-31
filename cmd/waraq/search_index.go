@@ -76,7 +76,7 @@ func (s *shell) searchChanged(text string) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.index.cancel = cancel
-	s.rangeActions()
+	s.updateFlagActions()
 	s.total.SetText("Searching...")
 	backgroundTask(ctx, s.searchWork(query), func(index searchIndex, _ error) {
 		cancel()

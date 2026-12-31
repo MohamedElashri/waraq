@@ -62,7 +62,7 @@ func (s *shell) currentView() store.View {
 	if s.session != nil {
 		v.FullHistoryHead = s.session.fullHead
 		v.AutoConnect = s.autoConnect.IsChecked()
-		v.ManualRead = !s.readOnOpen.IsChecked()
+		v.ManualRead = !s.readOnLeave.IsChecked()
 		v.Notify = s.notify.IsChecked()
 		v.UnreadOnly = s.unreadOnly.IsChecked()
 		for _, f := range s.filters {
@@ -110,6 +110,7 @@ func (s *shell) resetLibrary(subs []freshrss.Subscription, items []article, v st
 	s.full.page.reset(nil)
 	s.resetImages()
 	s.current = nil
+	s.readingID = ""
 	s.view.Clear()
 	// A new account can have the same number of rows and even the same
 	// article IDs. Never reuse labels or tooltips from the previous library.

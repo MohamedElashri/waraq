@@ -10,8 +10,8 @@ import (
 )
 
 func (s *shell) readingPreferences(v store.View, enabled bool) {
-	s.readOnOpen.SetEnabled(enabled)
-	s.readOnOpen.SetChecked(!v.ManualRead)
+	s.readOnLeave.SetEnabled(enabled)
+	s.readOnLeave.SetChecked(!v.ManualRead)
 	s.notify.SetEnabled(enabled)
 	s.notify.SetChecked(v.Notify)
 }

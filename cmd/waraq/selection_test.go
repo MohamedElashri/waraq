@@ -155,7 +155,7 @@ func checkTimelineFocus(t *testing.T) {
 		t.Fatal("a new arrival moved the focus to a different article")
 	}
 	key(qt.Key_Return, qt.NoModifier)
-	if s.current.id != "paging" || !s.current.read {
+	if s.current.id != "paging" || s.current.read || !s.items[1].read {
 		t.Fatal("Enter should open the focused article after refresh")
 	}
 }
@@ -184,11 +184,16 @@ func checkBatchSync(t *testing.T) {
 	s.showLibrary(lib)
 	b := &s.bulk
 	s.selectRow(0)
-	if len(b.stack) != 0 || len(s.session.pending) != 1 || !s.pendingButton.IsVisible() {
-		t.Fatal("read on open should be separately reversible")
+	if s.current.read || len(s.session.pending) != 0 {
+		t.Fatal("opening queued a read before navigation")
+	}
+	s.selectRow(2)
+	if !s.items[0].read || len(b.stack) != 0 || len(s.session.pending) != 1 || !s.pendingButton.IsVisible() {
+		t.Fatal("read on leaving should be separately reversible")
 	}
 	s.cancelPending([]int64{s.session.pending[0].Revision})
 	waitForGUI(t, func() bool { return !b.saving })
+	s.selectRow(0)
 	if s.current.read || len(s.session.pending) != 0 || s.pendingButton.IsVisible() {
 		t.Fatal("failed to restore auto-read")
 	}

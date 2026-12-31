@@ -32,6 +32,25 @@ func openTestDB(t *testing.T, path string) *DB {
 	return db
 }
 
+func TestImportMissingFlags(t *testing.T) {
+	db := openTestDB(t, filepath.Join(t.TempDir(), "library.db"))
+	items := []Article{{ID: "story", Read: true, Starred: true}}
+	_, err := db.Import(t.Context(), endpoint, "reader", nil, items)
+	check(t, err)
+	items[0] = Article{ID: "story", Title: "Updated", MissingFlags: true}
+	lib, err := db.Import(t.Context(), endpoint, "reader", nil, items)
+	check(t, err)
+	if a := lib.Articles[0]; !a.Read || !a.Starred || a.Title != "Updated" {
+		t.Fatal("incomplete server metadata overwrote cached flags")
+	}
+	items[0].MissingFlags = false
+	lib, err = db.Import(t.Context(), endpoint, "reader", nil, items)
+	check(t, err)
+	if a := lib.Articles[0]; a.Read || a.Starred {
+		t.Fatal("explicitly empty server flags should clear read and star")
+	}
+}
+
 func TestMigrationAndPrivacy(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", root)

@@ -35,7 +35,8 @@ type shell struct {
 	accountSummary                 *qt.QAction
 	pendingButton                  *qt.QToolButton
 	autoConnect                    *qt.QAction
-	readOnOpen, notify             *qt.QAction
+	readOnLeave, notify            *qt.QAction
+	readingID                      string // Unread article explicitly opened in this session.
 	retryConnect                   *qt.QTimer
 	stopConnect                    context.CancelFunc
 	attention                      bool
@@ -684,6 +685,9 @@ func (s *shell) load(items []article) {
 		}
 	}
 	s.list.BlockSignals(false)
+	if s.current == nil || s.current.read {
+		s.readingID = ""
+	}
 	s.pruneHistory()
 	s.update(true)
 	if anchor != nil && !anchor.IsHidden() {
@@ -698,6 +702,16 @@ func (s *shell) load(items []article) {
 // A new filter starts with matching rows. While reading, keep the current
 // row through read-state changes without bypassing the feed or search.
 func (s *shell) update(keepOpen bool) {
+	// Qt previews a clicked row on press. Wait for navigation to settle before
+	// removing the previous row, so the click lands on the intended article.
+	if id := s.readingID; id != "" && !s.bulk.saving &&
+		(s.current == nil || s.current.id != id || !keepOpen && s.currentVisit() == nil) {
+		s.readingID = ""
+		s.commitChange(flagChange{[]string{id}, freshrss.Read, true}, articleLeave)
+		if !keepOpen {
+			s.counts()
+		}
+	}
 	if s.filters[s.active].key == "continue" {
 		s.rememberPosition()
 	}
@@ -929,11 +943,12 @@ func (s *shell) selectRow(row int) {
 	if s.session != nil && s.session.readerFeeds[s.current.feedID] && !s.full.page.on && s.full.page.cancel == nil {
 		s.toggleReader()
 	}
+	// Re-clicking an open article must not undo an explicit Mark Unread.
+	opening := s.currentVisit() == nil
 	s.recordVisit()
-	if s.current.read || !s.readOnOpen.IsChecked() {
-		s.update(true)
-	} else {
-		s.change(freshrss.Read, true)
+	s.updateAfterChange()
+	if opening && !s.current.read && s.readOnLeave.IsChecked() {
+		s.readingID = s.current.id
 	}
 }
 

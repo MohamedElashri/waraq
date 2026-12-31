@@ -193,12 +193,12 @@ func checkReadingContinuity(t *testing.T) {
 	bar.SetValue(offset)
 	s.selectRow(7)
 	events()
-	if bar.Value() != offset || s.list.Row(s.list.ItemAt2(0, 0)) != 7 || s.current.id != "7" || !s.current.read {
+	if bar.Value() != offset || s.list.Row(s.list.ItemAt2(0, 0)) != 7 || s.current.id != "7" || s.current.read {
 		t.Fatalf("lost position while reading top row: offset %d want %d", bar.Value(), offset)
 	}
 	s.selectRow(3)
 	events()
-	if !s.list.Item(7).IsHidden() || s.list.Item(3).IsHidden() || s.list.VisualItemRect(s.list.Item(8)).Top() != -11 {
+	if !s.items[7].read || s.current.read || !s.list.Item(7).IsHidden() || s.list.Item(3).IsHidden() || s.list.VisualItemRect(s.list.Item(8)).Top() != -11 {
 		t.Fatal("removing an earlier row shifted visible content")
 	}
 	resets := 0

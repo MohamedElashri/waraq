@@ -32,6 +32,7 @@ type Article struct {
 	Positions                       Positions
 	Published                       int64
 	Read, Starred, Later            bool
+	MissingFlags                    bool // Incoming item omitted categories. Preserve existing flags.
 }
 
 type Edit struct {

@@ -87,8 +87,8 @@ func (s *shell) selectionChanged() {
 		s.previewRow(s.list.Row(rows[0]))
 		// A range can shrink to a single preview without an open command.
 		// Ordinary clicks refilter on release so the target stays under the mouse.
-		if previous != nil && previous != s.current && previous.read &&
-			(s.unreadOnly.IsChecked() || s.filters[s.active].key == "unread") &&
+		if previous != nil && previous != s.current && (previous.id == s.readingID || previous.read &&
+			(s.unreadOnly.IsChecked() || s.filters[s.active].key == "unread")) &&
 			qt.QGuiApplication_KeyboardModifiers()&(qt.ControlModifier|qt.ShiftModifier) != 0 {
 			s.update(true)
 			return
@@ -173,24 +173,25 @@ func (s *shell) updateFlagActions() {
 	b.allRead, b.allStarred = n > 0 && read == n, n > 0 && starred == n
 	// Unstarring can leave an article open outside the Starred timeline.
 	// Selection commands require actual timeline rows.
-	selected := !b.saving && (len(b.selected) > 1 || len(s.list.SelectedItems()) > 0)
+	ready := !b.saving && s.index.cancel == nil
+	selected := ready && (len(b.selected) > 1 || len(s.list.SelectedItems()) > 0)
 	b.read.SetEnabled(selected && read < n)
 	b.unreadAction.SetEnabled(selected && read > 0)
 	b.star.SetEnabled(selected && starred < n)
 	b.unstar.SetEnabled(selected && starred > 0)
 	b.selectAll.SetEnabled(b.matches > 0)
 	s.rangeActions()
-	s.read.DefaultAction().SetEnabled(!b.saving && n > 0)
-	s.star.DefaultAction().SetEnabled(!b.saving && n > 0)
-	label, icon := "Mark Read", "mail-read"
+	s.read.DefaultAction().SetEnabled(ready && n > 0)
+	s.star.DefaultAction().SetEnabled(ready && n > 0)
+	label, icon := "Mark Read", "mail-unread"
 	if b.allRead {
-		label, icon = "Mark Unread", "mail-unread"
+		label, icon = "Mark Unread", "mail-read"
 	}
 	if s.read.DefaultAction().Text() != label {
 		s.read.DefaultAction().SetText(label)
 		s.read.DefaultAction().SetToolTip(label + " (M)")
-		s.read.DefaultAction().SetIcon(s.symbol(icon))
 	}
+	s.read.DefaultAction().SetIcon(s.symbol(icon))
 	s.star.DefaultAction().SetChecked(b.allStarred)
 	if b.allStarred {
 		s.star.DefaultAction().SetIcon(s.symbol("starred"))

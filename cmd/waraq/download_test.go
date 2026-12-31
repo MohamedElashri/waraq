@@ -32,6 +32,7 @@ func checkHistoryDownload(t *testing.T) {
 	now := time.Now()
 	first, second, third := read(1, now.Unix()), read(2, now.AddDate(0, 0, -1).Unix()), read(3, now.AddDate(0, 0, -7).Unix())
 	calls := make(chan string, 16)
+	flagChecks := make(chan struct{}, 16)
 	s.transport = testTransport(func(w http.ResponseWriter, r *http.Request) {
 		switch strings.TrimPrefix(r.URL.Path, "/api/greader.php/") {
 		case "accounts/ClientLogin":
@@ -57,6 +58,7 @@ func checkHistoryDownload(t *testing.T) {
 				w.WriteHeader(400)
 			}
 		case "reader/api/0/stream/items/ids":
+			flagChecks <- struct{}{}
 			if r.URL.Query().Get("s") == freshrss.Starred {
 				writeResponse(t, w, `{"itemRefs":[{"id":"5"}]}`)
 			} else {
@@ -124,8 +126,12 @@ func checkHistoryDownload(t *testing.T) {
 	}
 	apply(store.HistoryLimit{Days: 2})
 	check(4, "n=100&ot="+strconv.FormatInt(s.historyLimit.Cutoff(now), 10))
+	before := len(flagChecks)
 	apply(store.HistoryLimit{})
 	check(5, "n=100", "c=42&n=100", "c=41&n=100")
+	if len(flagChecks) != before+2 {
+		t.Fatal("switching to full history skipped read or star reconciliation")
+	}
 	if s.current.id != prefix+"1" || s.session.fullHead != prefix+"1" {
 		t.Fatal("automatic paging lost the open article or completion marker")
 	}

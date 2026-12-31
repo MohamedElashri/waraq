@@ -6,9 +6,12 @@ import (
 	"unicode/utf8"
 
 	qt "github.com/mappu/miqt/qt6"
+
+	"waraq/internal/store"
 )
 
 func checkTimelineRows(t *testing.T) {
+	checkReadHeadline(t)
 	font := qt.NewQFont()
 	defer font.Delete()
 	font.SetBold(true)
@@ -77,5 +80,48 @@ func checkTimelineRows(t *testing.T) {
 	a := swatch("Journal", "feed/1")
 	if a == swatch("Journal", "feed/2") || a != swatch("Renamed", "feed/1") {
 		t.Fatal("local feed colors must follow the subscription, even for duplicate titles or renames")
+	}
+}
+
+func checkReadHeadline(t *testing.T) {
+	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.applyTimeline(store.Timeline{HideIcons: true})
+	s.Resize(1200, 750)
+	s.Show()
+	qt.QCoreApplication_ProcessEvents()
+	s.items[1].name = "MMMM"
+	rect := s.list.VisualItemRect(s.list.Item(1))
+	if rect.IsEmpty() || s.list.Item(1).IsSelected() {
+		t.Fatal("expected an unselected timeline row")
+	}
+	// Compare the strongest ink in the headline, excluding the unread dot
+	// and the source line. A weight change alone should not pass this test.
+	for _, levels := range [][2]int{{0, 255}, {240, 32}} {
+		fg, bg := levels[0], levels[1]
+		palette := qt.NewQPalette()
+		defer palette.Delete()
+		base, text := qt.NewQColor3(bg, bg, bg), qt.NewQColor3(fg, fg, fg)
+		defer base.Delete()
+		defer text.Delete()
+		palette.SetColor2(qt.QPalette__Base, base)
+		palette.SetColor2(qt.QPalette__Text, text)
+		s.list.SetPalette(palette)
+		qt.QCoreApplication_ProcessEvents()
+		ink := func(read bool) int {
+			s.items[1].read = read
+			img := s.list.Viewport().GrabWithRectangle(rect).ToImage()
+			peak := 0
+			for y := 0; y < img.Height()/2; y++ {
+				for x := img.Height() / 2; x < img.Width(); x++ {
+					v := int(img.Pixel(x, y) & 255)
+					peak = max(peak, bg-v, v-bg)
+				}
+			}
+			return peak
+		}
+		if read, unread := ink(true), ink(false); read == 0 || read >= unread {
+			t.Fatalf("read headline should be visible but fainter on %d: read=%d unread=%d", bg, read, unread)
+		}
 	}
 }

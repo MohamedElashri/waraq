@@ -65,8 +65,13 @@ func checkReadingHistory(t *testing.T) {
 	s.selectScope("unread")
 	s.search.SetText("first")
 	s.selectRow(0)
-	if s.list.Item(0).IsHidden() || s.list.CurrentRow() != 0 || !s.current.read || s.back.IsEnabled() {
+	if s.list.Item(0).IsHidden() || s.list.CurrentRow() != 0 || s.current.read || s.back.IsEnabled() {
 		t.Fatal("opening the first article recorded a preview")
+	}
+	// Exercise history with the same pending-changes footer on both visits.
+	s.read.Click()
+	if !s.current.read || s.list.Item(0).IsHidden() {
+		t.Fatal("manual read lost the active story")
 	}
 	bar.SetValue(165)
 	s.full.toggle.Trigger()
@@ -75,12 +80,13 @@ func checkReadingHistory(t *testing.T) {
 	s.tree.SetCurrentItem(s.filters[0].node)
 	s.selectRow(1)
 	s.selectRow(1)
-	s.change(freshrss.Read, false)
+	s.read.Click()
+	s.read.Click()
 	bar.SetValue(212)
 	s.view.SetFocus()
 	qt.QCoreApplication_ProcessEvents()
 	key(qt.Key_Left)
-	if s.current.id != "a" || !s.full.page.on || bar.Value() != 340 || s.filters[s.active].key != "unread" || s.search.Text() != "first" || s.list.CurrentRow() != 0 || s.list.Item(0).IsHidden() || s.back.IsEnabled() || !s.forward.IsEnabled() {
+	if s.current.id != "a" || !s.current.read || !s.full.page.on || bar.Value() != 340 || s.filters[s.active].key != "unread" || s.search.Text() != "first" || s.list.CurrentRow() != 0 || s.list.Item(0).IsHidden() || s.back.IsEnabled() || !s.forward.IsEnabled() {
 		t.Fatalf("Back lost visit: id=%s mode=%v offset=%d search=%q", s.current.id, s.full.page.on, bar.Value(), s.search.Text())
 	}
 	s.openArticleFind()

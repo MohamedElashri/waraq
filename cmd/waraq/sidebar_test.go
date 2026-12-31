@@ -64,8 +64,12 @@ func checkSidebar(t *testing.T) {
 		t.Fatal("incorrect unread count or accessible feed name")
 	}
 	s.selectRow(0)
+	if feed.Text(1) != "1" || label() != "Field Notes, 1 unread" {
+		t.Fatal("opening a story prematurely changed the sidebar")
+	}
+	s.goToScope("all")
 	if feed.Text(1) != "" || label() != "Field Notes, 0 unread" {
-		t.Fatal("stale unread count after opening a story")
+		t.Fatal("stale unread count after leaving a story")
 	}
 
 	s.list.SetFocus()

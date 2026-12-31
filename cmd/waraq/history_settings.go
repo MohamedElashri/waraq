@@ -123,6 +123,7 @@ func (s *shell) applyHistoryLimit(limit store.HistoryLimit) error {
 		c.fullHead = ""
 		if c.client != nil {
 			c.download = newDownload(limit)
+			c.download.reconcile = true
 			s.runNext()
 		}
 	}

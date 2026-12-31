@@ -60,11 +60,16 @@ func (s *shell) accountMenu() {
 		}
 	})
 	account.AddAction(s.autoConnect)
-	s.readOnOpen = qt.NewQAction5("Mark Read on Open", account.QObject)
-	s.readOnOpen.SetCheckable(true)
-	s.readOnOpen.SetChecked(true)
-	s.readOnOpen.SetEnabled(false)
-	account.AddAction(s.readOnOpen)
+	s.readOnLeave = qt.NewQAction5("Mark Read When Leaving an Article", account.QObject)
+	s.readOnLeave.SetCheckable(true)
+	s.readOnLeave.SetChecked(true)
+	s.readOnLeave.SetEnabled(false)
+	s.readOnLeave.OnToggled(func(enabled bool) {
+		if !enabled {
+			s.readingID = ""
+		}
+	})
+	account.AddAction(s.readOnLeave)
 	s.notify = qt.NewQAction5("Notify About New Articles", account.QObject)
 	s.notify.SetCheckable(true)
 	s.notify.SetEnabled(false)

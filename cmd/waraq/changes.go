@@ -12,7 +12,7 @@ import (
 type changeSource int
 
 const (
-	articleOpen changeSource = iota
+	articleLeave changeSource = iota
 	explicitEdit
 	undoEdit
 )
@@ -58,11 +58,6 @@ func (s *shell) markRange(kind readRange) {
 		return
 	}
 	s.commitChange(flagChange{ids: s.readTargets(kind), flag: freshrss.Read, value: true}, explicitEdit)
-}
-
-// Opening an article is navigation, not an explicit flag command.
-func (s *shell) change(flag string, value bool) {
-	s.commitChange(flagChange{[]string{s.current.id}, flag, value}, articleOpen)
 }
 
 func (s *shell) updateUndo() {
@@ -127,7 +122,9 @@ func (s *shell) commitChange(change flagChange, source changeSource) {
 	done := func(edits []store.Edit, err error) {
 		b.saving = false
 		if err != nil {
-			s.update(true)
+			if source != articleLeave {
+				s.update(true)
+			}
 			s.StatusBar().ShowMessage2("Could not save changes. Check local storage and try again.", 5000)
 			return
 		}
@@ -136,18 +133,14 @@ func (s *shell) commitChange(change flagChange, source changeSource) {
 		for _, id := range change.ids {
 			changed[id] = true
 		}
-		before := b.matches
-		scroll := s.list.VerticalScrollBar()
-		top := s.list.ItemAt2(0, 0)
-		y, offset := scroll.Value(), 0
-		if top != nil {
-			offset = s.list.VisualItemRect(top).Top()
-		}
 		for i := range s.items {
 			a := &s.items[i]
 			if changed[a.id] {
 				if change.flag == freshrss.Read {
 					a.read = change.value
+					if a.id == s.readingID {
+						s.readingID = ""
+					}
 				} else {
 					a.starred = change.value
 				}
@@ -163,19 +156,9 @@ func (s *shell) commitChange(change flagChange, source changeSource) {
 				b.stack = slices.Delete(b.stack, 0, 1)
 			}
 		}
-		if source != articleOpen {
+		if source != articleLeave {
 			b.undoTimer.Start(8000)
-		}
-		s.update(true)
-		// If the top row left Unread, let the next row take its place.
-		// Selecting a partially visible top row can also make Qt scroll
-		// it into view even when no rows were removed.
-		if top != nil && s.list.IsVisible() && (before != b.matches || top.IsSelected()) {
-			s.list.DoItemsLayout()
-			if !top.IsHidden() {
-				y = scroll.Value() + s.list.VisualItemRect(top).Top() - offset
-			}
-			scroll.SetValue(y)
+			s.updateAfterChange()
 		}
 		if c != nil {
 			s.enqueue(edits, changed)
@@ -196,4 +179,25 @@ func (s *shell) commitChange(change flagChange, source changeSource) {
 	background(c.ctx, func(ctx context.Context) ([]store.Edit, error) {
 		return db.ChangeMany(ctx, account, change.ids, change.flag, change.value)
 	}, done)
+}
+
+func (s *shell) updateAfterChange() {
+	before := s.bulk.matches
+	scroll := s.list.VerticalScrollBar()
+	top := s.list.ItemAt2(0, 0)
+	y, offset := scroll.Value(), 0
+	if top != nil {
+		offset = s.list.VisualItemRect(top).Top()
+	}
+	s.update(true)
+	// If the top row left Unread, let the next row take its place.
+	// Selecting a partially visible top row can also make Qt scroll
+	// it into view even when no rows were removed.
+	if top != nil && s.list.IsVisible() && (before != s.bulk.matches || top.IsSelected()) {
+		s.list.DoItemsLayout()
+		if !top.IsHidden() {
+			y = scroll.Value() + s.list.VisualItemRect(top).Top() - offset
+		}
+		scroll.SetValue(y)
+	}
 }

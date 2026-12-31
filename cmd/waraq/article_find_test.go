@@ -153,9 +153,16 @@ func checkIndexedSearch(t *testing.T) {
 			t.Fatal("wrong search result", q)
 		}
 	}
+	s.bulk.selectAll.Trigger()
 	s.search.SetText("English")
+	if s.read.IsEnabled() || s.bulk.read.IsEnabled() || s.bulk.markAll.IsEnabled() {
+		t.Fatal("search left read actions targeting the previous selection")
+	}
 	s.search.SetText("missing")
 	verify("العربي", "19")
+	if !s.read.IsEnabled() || !s.bulk.read.IsEnabled() {
+		t.Fatal("read actions unavailable after search completed")
+	}
 	verify("مقال", "23")
 	verify("خبر", "12")
 	s.openArticleFind()

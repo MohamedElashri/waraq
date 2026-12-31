@@ -122,6 +122,9 @@ func (s *shell) cancelPending(ids []int64) {
 			star, t := values[pair{a.id, freshrss.Starred}]
 			if r {
 				a.read = read
+				if a.id == s.readingID {
+					s.readingID = ""
+				}
 			}
 			if t {
 				a.starred = star

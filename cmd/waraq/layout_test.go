@@ -127,7 +127,7 @@ func checkWorkspace(t *testing.T) {
 		t.Fatal("toolbar customization changed shared actions or lost order")
 	}
 	key(qt.Key_M)
-	if s.current.read {
+	if !s.current.read {
 		t.Fatal("hiding a button disabled its shortcut")
 	}
 	for _, width := range []int{610, 850, 1200} {

@@ -85,7 +85,7 @@ func (s *shell) toolbar(open func(*qt.QUrl) bool) {
 	s.next.SetArrowType(qt.DownArrow)
 	s.nextUnread = s.actionTool("Next Unread", "Next unread article in this view (N)", s.symbol("go-next-skip"), func() { s.selectRow(s.unreadRow()) })
 	s.nextUnread.DefaultAction().SetAutoRepeat(false)
-	s.read = s.actionTool("Mark Read", "Mark Read (M)", s.symbol("mail-read"), func() { s.setSelected(freshrss.Read, !s.bulk.allRead) })
+	s.read = s.actionTool("Mark Read", "Mark Read (M)", s.symbol("mail-unread"), func() { s.setSelected(freshrss.Read, !s.bulk.allRead) })
 	s.star = s.actionTool("Star", "Star (S)", s.symbol("non-starred"), func() { s.setSelected(freshrss.Starred, !s.bulk.allStarred) })
 	s.star.DefaultAction().SetCheckable(true)
 	readerButton := s.actionTool("Reader View", readerTip, s.symbol("view-readermode"), s.toggleReader)

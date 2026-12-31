@@ -136,8 +136,12 @@ func checkConnection(t *testing.T) {
 	}
 
 	s.list.ItemClicked(s.list.CurrentItem())
+	if s.current.read || len(c.pending) != 0 || s.uploadTimer.IsActive() {
+		t.Fatal("reading started an upload")
+	}
+	s.goToScope("feed:feed/1")
 	if !s.current.read || len(c.pending) != 1 || !s.uploadTimer.IsActive() || s.uploadTimer.Interval() < 59000 || len(edits) != 0 {
-		t.Fatal("opening should save immediately and allow a minute to reverse the change")
+		t.Fatal("leaving should save immediately and allow a minute to reverse the change")
 	}
 	s.star.Click()
 	s.star.Click()
@@ -258,6 +262,7 @@ func checkConnection(t *testing.T) {
 		t.Fatal("reconnect overwrote the local edits or view")
 	}
 	s.search.Clear()
+	s.openPreview()
 	s.account.Click()
 	if s.session != nil || s.current != nil || len(s.items) != 0 || s.IsVisible() || !s.signIn.demo.IsVisible() {
 		t.Fatal("disconnect did not return to the connection screen")
@@ -276,8 +281,9 @@ func checkConnection(t *testing.T) {
 	d.remember.SetChecked(true)
 	d.submit.Click()
 	wait(func() bool { return s.session != nil && s.session.syncing == nil })
-	if len(s.items) != 2 {
-		t.Fatal("same-account sign-in did not restore the hidden cache")
+	orbit := slices.IndexFunc(s.items, func(a article) bool { return a.id == "1" })
+	if len(s.items) != 2 || orbit < 0 || s.items[orbit].read || !s.items[orbit].starred || len(s.session.pending) != 0 {
+		t.Fatal("disconnect or incomplete flags changed the saved library")
 	}
 	if !strings.Contains(s.status.Text(), "session only") {
 		t.Fatal("expected an explicit session-only fallback")

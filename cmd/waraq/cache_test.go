@@ -100,8 +100,8 @@ func checkOffline(t *testing.T) {
 	if got.Appearance != v.Appearance {
 		t.Fatalf("appearance changed after restart: got %+v, want %+v", got.Appearance, v.Appearance)
 	}
-	if !restored.current.read || !restored.current.starred || len(restored.session.pending) != 2 {
-		t.Fatal("lost offline flags or pending changes")
+	if restored.current.read || !restored.current.starred || len(restored.session.pending) != 1 || restored.session.pending[0].Flag != freshrss.Starred {
+		t.Fatal("closing should keep the open article unread and preserve the pending star")
 	}
 	emptySearch := lib.View
 	emptySearch.Search, emptySearch.Article = "surveyx", ""

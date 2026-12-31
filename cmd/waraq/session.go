@@ -42,7 +42,7 @@ func cacheItems(items []freshrss.Item) []store.Article {
 			ID: entry.ID, Title: entry.Title, Author: entry.Author, FeedID: entry.FeedID, Feed: entry.FeedTitle,
 			HTML: entry.HTML, Text: reader.Text(entry.HTML), URL: entry.URL,
 			Published: entry.Published, Read: slices.Contains(entry.Categories, freshrss.Read),
-			Starred: slices.Contains(entry.Categories, freshrss.Starred),
+			Starred: slices.Contains(entry.Categories, freshrss.Starred), MissingFlags: entry.Categories == nil,
 		})
 	}
 	return result

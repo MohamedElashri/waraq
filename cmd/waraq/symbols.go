@@ -184,10 +184,5 @@ func (s *shell) refreshSymbols() {
 	if s.full.toggle.Text() == "Reader View" {
 		s.full.toggle.SetIcon(s.symbol("view-readermode"))
 	}
-	if s.bulk.allRead {
-		s.read.DefaultAction().SetIcon(s.symbol("mail-unread"))
-	} else {
-		s.read.DefaultAction().SetIcon(s.symbol("mail-read"))
-	}
 	s.updateFlagActions()
 }

@@ -36,15 +36,19 @@ func (s *shell) goToScope(key string) {
 func (s *shell) stepFeed(delta int) {
 	query := searchKey(strings.TrimSpace(s.search.Text()))
 	results := s.searchRows(query)
-	feeds := make(map[string]bool)
+	feeds := make(map[string]int)
 	for i := range s.items {
 		a := &s.items[i]
-		if !a.read && s.matchesAdvanced(a) && (query == "" || results[i].hit) {
+		// Changing scope will mark the open article read.
+		if !a.read && a.id != s.readingID && s.matchesAdvanced(a) && (query == "" || results[i].hit) {
 			id := a.feedID
 			if id == "" {
 				id = a.feed
 			}
-			feeds["feed:"+id] = true
+			key := "feed:" + id
+			if _, found := feeds[key]; !found {
+				feeds[key] = i
+			}
 		}
 	}
 	var keys []string
@@ -66,8 +70,12 @@ func (s *shell) stepFeed(delta int) {
 	}
 	for offset := 1; offset <= len(keys); offset++ {
 		i := (start + offset*delta + len(keys)) % len(keys)
-		if i != start && feeds[keys[i]] {
+		if row, found := feeds[keys[i]]; i != start && found {
 			s.goToScope(keys[i])
+			if s.previewRow(row) {
+				s.update(true)
+				s.list.ScrollToItem(s.list.Item(row))
+			}
 			return
 		}
 	}

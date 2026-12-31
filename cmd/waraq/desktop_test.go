@@ -51,7 +51,11 @@ func checkAccessibility(t *testing.T) {
 	s.tree.SetCurrentItem(s.filters[2].node)
 	s.selectRow(0)
 	s.star.Click()
-	if s.list.Item(0).IsHidden() || !strings.HasSuffix(label(), ", Read, starred") {
+	if !strings.HasSuffix(label(), ", Unread, starred") || s.read.Icon().CacheKey() != s.symbol("mail-unread").CacheKey() {
+		t.Fatal("reading changed the unread indicator or accessible label")
+	}
+	s.read.Click()
+	if s.read.Icon().CacheKey() != s.symbol("mail-read").CacheKey() || s.list.Item(0).IsHidden() || !strings.HasSuffix(label(), ", Read, starred") {
 		t.Fatal("stale accessible label after changing flags")
 	}
 	s.account.Click()

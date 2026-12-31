@@ -246,7 +246,12 @@ func (s *shell) styleRows() {
 		}
 		if icon := s.feedIcons[id]; icon != nil {
 			size := min(s.list.FontMetrics().Height()*3, r.Width()/7, r.Height()-2*pad)
+			p.Save()
+			if a.read && !selected {
+				p.SetOpacity(0.65)
+			}
 			icon.Paint2(p, x, r.Y()+(r.Height()-size)/2, size, size)
+			p.Restore()
 			x += size + line/2
 		}
 		width := r.Width() - (x - r.X()) - line*3/4
@@ -286,6 +291,13 @@ func (s *shell) styleRows() {
 		if s.workspace.Layout == stacked {
 			x += sourceWidth + line/2
 			width -= sourceWidth + stamp + line
+		}
+		// Keep the same line metrics and preserve the theme's selection contrast.
+		if a.read {
+			titleFont.SetWeight(max(font.Weight(), qt.QFont__Medium))
+			if !selected {
+				primary = secondary
+			}
 		}
 		p.SetPen(primary)
 		p.SetFont(titleFont)

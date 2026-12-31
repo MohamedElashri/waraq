@@ -153,6 +153,10 @@ func checkSync(t *testing.T) {
 	defer key.Delete()
 	qt.QCoreApplication_SendEvent(s.list.QObject, key.QEvent)
 	waitForGUI(t, func() bool { return len(edits) == 1 })
+	if s.current.read || len(c.pending) != 1 {
+		t.Fatal("navigation marked the new article read")
+	}
+	s.read.Click()
 	s.read.Click()
 	s.read.Click()
 	s.view.VerticalScrollBar().SetValue(180)
@@ -275,7 +279,7 @@ func TestArrivalCount(t *testing.T) {
 func checkReadingPreferences(t *testing.T) {
 	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
 	defer s.Delete()
-	if s.notify.IsChecked() || !s.readOnOpen.IsChecked() {
+	if s.notify.IsChecked() || !s.readOnLeave.IsChecked() {
 		t.Fatal("reading defaults changed")
 	}
 	s.readingPreferences(store.View{ManualRead: true, Notify: true}, true)
@@ -283,12 +287,30 @@ func checkReadingPreferences(t *testing.T) {
 	if s.current.read || s.currentVisit() == nil || !s.notify.IsChecked() {
 		t.Fatal("manual reading mode changed flags or lost history")
 	}
+	s.selectRow(1)
+	if s.items[0].read || s.current.read {
+		t.Fatal("manual mode marked a story on navigation")
+	}
 	s.read.Click()
 	if !s.current.read {
 		t.Fatal("manual mark read unavailable")
 	}
+	s.readOnLeave.Trigger()
+	s.selectRow(0)
+	s.read.Click()
+	s.read.Click()
+	s.openPreview()
+	s.selectRow(2)
+	if s.items[0].read {
+		t.Fatal("explicit Mark Unread was overwritten on departure")
+	}
+	s.readOnLeave.Trigger()
+	s.selectRow(1)
+	if s.items[2].read {
+		t.Fatal("switching to manual mode did not cancel the automatic read")
+	}
 	s.readingPreferences(store.View{}, false)
-	if s.notify.IsChecked() || s.notify.IsEnabled() || !s.readOnOpen.IsChecked() {
+	if s.notify.IsChecked() || s.notify.IsEnabled() || !s.readOnLeave.IsChecked() {
 		t.Fatal("account preferences leaked")
 	}
 	s.Close()

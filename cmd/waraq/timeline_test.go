@@ -92,7 +92,7 @@ func checkTimelineOptions(t *testing.T) {
 	}
 	timelineAction(t, s, "Oldest First").Trigger()
 	events()
-	if s.current.id != "lake" || !s.current.read || s.items[0].id != "pier" || s.list.CurrentRow() != len(s.items)-2 || bar.Value() != 174 || s.back.IsEnabled() {
+	if s.current.id != "lake" || s.current.read || s.items[0].id != "pier" || s.list.CurrentRow() != len(s.items)-2 || bar.Value() != 174 || s.back.IsEnabled() {
 		t.Fatal("sorting lost the current article, changed history or reset the reader")
 	}
 	s.refresh.Click()

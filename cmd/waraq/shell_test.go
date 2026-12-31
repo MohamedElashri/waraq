@@ -91,8 +91,8 @@ func checkShell(t *testing.T) {
 		t.Fatal("original link was not opened")
 	}
 	key(s.list.QWidget, qt.Key_J)
-	if s.current.id != "lake" || !s.current.read || s.original.IsEnabled() || !s.previous.IsEnabled() {
-		t.Fatal("J should open the article and mark it read")
+	if s.current.id != "lake" || s.current.read || s.currentVisit() == nil || s.original.IsEnabled() || !s.previous.IsEnabled() {
+		t.Fatal("J should open the article without marking it read yet")
 	}
 	scroll := s.view.VerticalScrollBar()
 	widths := s.splitter.Sizes()
@@ -136,6 +136,7 @@ func checkShell(t *testing.T) {
 	}
 	s.smaller.Click()
 	key(s.view.QWidget, qt.Key_M)
+	key(s.view.QWidget, qt.Key_M)
 	scope("Outdoors")
 	visible("arrival", "lake", "ferry", "pier")
 	scope("Field Notes")
@@ -156,12 +157,12 @@ func checkShell(t *testing.T) {
 	s.list.ItemClicked(s.list.Item(2))
 	events()
 	visible("arrival", "offline", "lake", "paging", "ferry", "html")
-	if s.list.CurrentRow() != 2 || s.total.Text() != "5 unread" || s.current.id != "lake" || !s.current.read || !strings.Contains(s.view.ToPlainText(), "Listening to the lake") {
-		t.Fatal("the open read article should stay selected without inflating the unread count")
+	if s.list.CurrentRow() != 2 || s.total.Text() != "6 unread" || s.current.id != "lake" || s.current.read || !strings.Contains(s.view.ToPlainText(), "Listening to the lake") {
+		t.Fatal("the open article should stay selected and counted as unread")
 	}
 	key(s.list.QWidget, qt.Key_Down)
 	visible("arrival", "offline", "paging", "ferry", "html")
-	if s.current.id != "paging" || !s.current.read || s.list.CurrentRow() != 3 {
+	if s.current.id != "paging" || s.current.read || !s.items[2].read || s.total.Text() != "5 unread" || s.list.CurrentRow() != 3 {
 		t.Fatal("Down skipped the next unread article")
 	}
 	s.Resize(850, 590)
@@ -346,7 +347,7 @@ func checkMenus(t *testing.T) {
 	s.tree.SetCurrentItem(s.filters[2].node)
 	s.selectRow(0)
 	events()
-	if s.list.Item(0).IsHidden() || !s.items[0].read {
+	if s.list.Item(0).IsHidden() || s.items[0].read {
 		t.Fatal("opening an unread article should keep its row visible")
 	}
 	pos := s.list.VisualItemRect(s.list.Item(1)).Center()
@@ -431,11 +432,11 @@ func checkTimeline(t *testing.T) {
 	s.search.SetText("probe")
 	s.list.SetFocus()
 	press(qt.Key_N)
-	if s.current.id != "html" || !s.current.read || s.items[0].read || s.items[1].read || s.total.Text() != "2 results" {
+	if s.current.id != "html" || s.current.read || s.items[0].read || s.items[1].read || s.total.Text() != "2 results" {
 		t.Fatal("Next Unread crossed a filter or marked the preview read")
 	}
 	press(qt.Key_N)
-	if s.current.id != "offline" || !s.current.read || s.nextUnread.IsEnabled() {
+	if s.current.id != "offline" || s.current.read || !s.items[6].read || s.nextUnread.IsEnabled() {
 		t.Fatal("Next Unread should wrap to the earlier match and stop")
 	}
 	press(qt.Key_N)
@@ -457,13 +458,17 @@ func checkTimeline(t *testing.T) {
 	s.view.SetFocus()
 	scroll.SetValue(scroll.Maximum())
 	press(qt.Key_Space)
-	if s.current.id != "ferry" || !s.current.read || s.list.Item(4).IsHidden() || s.list.CurrentRow() != 4 {
+	if s.current.id != "ferry" || s.current.read || s.list.Item(4).IsHidden() || s.list.CurrentRow() != 4 {
 		t.Fatal("Space did not open the next unread at the end of the document")
 	}
 	press(qt.Key_N)
-	if s.current.id != "lake" || !s.current.read || s.nextUnread.IsEnabled() || s.empty.IsVisible() ||
-		s.list.CurrentRow() != 1 || !s.list.Item(4).IsHidden() || s.total.Text() != "All read" {
+	if s.current.id != "lake" || s.current.read || !s.items[4].read || s.nextUnread.IsEnabled() || s.empty.IsVisible() ||
+		s.list.CurrentRow() != 1 || !s.list.Item(4).IsHidden() || s.total.Text() != "1 unread" {
 		t.Fatal("only the final open row should remain after exhausting unread articles")
+	}
+	s.read.Click()
+	if s.total.Text() != "All read" || s.list.Item(1).IsHidden() || !s.current.read {
+		t.Fatal("manual read should keep the selected article until navigation")
 	}
 	s.hideReadFeeds.SetChecked(true)
 	if node("folder:Outdoors").IsHidden() || !node("feed:Field Notes").IsHidden() {
@@ -499,14 +504,19 @@ func checkPreview(t *testing.T) {
 	}
 	s.list.SetCurrentRow2(0, qt.QItemSelectionModel__NoUpdate)
 	s.preview.Click()
-	if !s.current.read || s.currentVisit() == nil || s.preview.IsVisible() {
+	if s.current.read || s.currentVisit() == nil || s.preview.IsVisible() {
 		t.Fatal("open preview did not open the article")
 	}
 	s.Close()
 }
 
 func checkFeedNavigation(t *testing.T) {
-	s := newShell([]article{{id: "a", feed: "First", name: "Match"}, {id: "b", feed: "Middle", name: "Other"}, {id: "c", feed: "Last", name: "Match"}}, func(*qt.QUrl) bool { return false })
+	s := newShell([]article{
+		{id: "a", feed: "First", name: "Match"},
+		{id: "b", feed: "Middle", name: "Other"},
+		{id: "read", feed: "Last", name: "Match", read: true},
+		{id: "c", feed: "Last", name: "Match"},
+	}, func(*qt.QUrl) bool { return false })
 	defer s.Delete()
 	s.Show()
 	s.search.SetText("match")
@@ -525,6 +535,12 @@ func checkFeedNavigation(t *testing.T) {
 	s.stepFeed(-1)
 	if s.current.id != "c" {
 		t.Fatal("previous unread feed did not wrap")
+	}
+	s.goToScope("all")
+	s.selectRow(0)
+	s.stepFeed(1)
+	if !s.items[0].read || s.current.id != "c" || s.current.read {
+		t.Fatal("next unread feed targeted the article being left")
 	}
 	s.Close()
 }

@@ -348,3 +348,40 @@ func expireUploads(s *shell) {
 	}
 	s.runNext()
 }
+
+func checkAutomaticReconnect(t *testing.T) {
+	keyring.MockInit()
+	defer keyring.MockRestore()
+	s := newShell(nil, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	lib := store.Library{ID: 1, User: "reader", Endpoint: "https://example.invalid/api/greader.php", Articles: []store.Article{{ID: "old", Title: "Cached"}}}
+	s.transport = testTransport(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) })
+	s.showLibrary(lib)
+	if s.stopConnect != nil || s.autoConnect.IsChecked() {
+		t.Fatal("automatic login without consent")
+	}
+	s.autoConnect.Trigger()
+	waitForGUI(t, func() bool { return s.stopConnect == nil })
+	if s.retryConnect.IsActive() || s.signIn.IsVisible() || s.current.name != "Cached" {
+		t.Fatal("missing saved credentials interrupted offline reading")
+	}
+	if err := keyring.Set(keyringService, keyringAccount, `{"Endpoint":"https://example.invalid","Username":"reader","Password":"fixture"}`); err != nil {
+		t.Fatal(err)
+	}
+	s.reconnectSaved()
+	waitForGUI(t, s.retryConnect.IsActive)
+	if !s.currentView().AutoConnect || s.retryConnect.Interval() != 60000 || s.session.client != nil {
+		t.Fatal("missing quiet retry")
+	}
+	s.transport = testTransport(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) })
+	s.reconnectSaved()
+	waitForGUI(t, func() bool { return s.stopConnect == nil })
+	if s.retryConnect.IsActive() || s.signIn.IsVisible() {
+		t.Fatal("automatic login retried rejected credentials")
+	}
+	s.autoConnect.Trigger()
+	if s.currentView().AutoConnect {
+		t.Fatal("could not disable automatic login")
+	}
+	s.Close()
+}

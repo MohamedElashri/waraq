@@ -21,6 +21,8 @@ const (
 	loginPath = "/accounts/ClientLogin"
 )
 
+var ErrUnavailable = errors.New("could not connect to FreshRSS")
+
 var ErrAuth = errors.New("FreshRSS rejected the credentials or session")
 
 // Endpoint accepts an installation URL or the API address shown in FreshRSS.
@@ -241,7 +243,7 @@ func (c *Client) request(ctx context.Context, path string, form url.Values) ([]b
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New("could not connect to FreshRSS")
+		return nil, ErrUnavailable
 	}
 	// A close failure must not invalidate an acknowledgement already read.
 	defer func() {
@@ -253,6 +255,9 @@ func (c *Client) request(ctx context.Context, path string, form url.Values) ([]b
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden ||
 		(path == loginPath && resp.StatusCode == http.StatusBadRequest) {
 		return nil, ErrAuth
+	}
+	if resp.StatusCode >= 500 {
+		return nil, fmt.Errorf("%w (HTTP %d)", ErrUnavailable, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("FreshRSS returned HTTP %d", resp.StatusCode)

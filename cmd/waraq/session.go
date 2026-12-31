@@ -86,6 +86,8 @@ func (s *shell) connected(next *session) {
 		if s.session != nil && s.session.account == lib.ID {
 			lib.View = s.currentView()
 		} else {
+			s.autoConnect.SetEnabled(lib.ID != 0)
+			s.autoConnect.SetChecked(lib.View.AutoConnect)
 			s.history = readingHistory{}
 			s.clearSearches()
 			s.bulk.stack = nil
@@ -170,6 +172,7 @@ func (s *shell) stopExpiredRequests(err error) {
 }
 
 func (s *shell) cancelRequests() {
+	s.stopReconnect()
 	s.uploadTimer.Stop()
 	s.stopUpdateCheck()
 	s.cancelFeedIcons()
@@ -193,6 +196,8 @@ func (s *shell) accountAction() {
 	}
 	s.cancelRequests()
 	s.session = nil
+	s.autoConnect.SetChecked(false)
+	s.autoConnect.SetEnabled(false)
 	s.history = readingHistory{}
 	s.clearSearches()
 	s.bulk.stack = nil

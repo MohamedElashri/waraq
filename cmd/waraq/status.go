@@ -40,6 +40,24 @@ func (s *shell) accountMenu() {
 	history := qt.NewQAction5("Article History...", account.QObject)
 	history.OnTriggered(s.showHistorySettings)
 	account.AddAction(history)
+	s.autoConnect = qt.NewQAction5("Reconnect on Startup", account.QObject)
+	s.autoConnect.SetCheckable(true)
+	s.autoConnect.SetEnabled(false)
+	s.autoConnect.SetToolTip("Use the saved desktop keyring sign-in for this account")
+	s.retryConnect = qt.NewQTimer2(s.QObject)
+	s.retryConnect.SetSingleShot(true)
+	s.retryConnect.OnTimeout(s.reconnectSaved)
+	s.autoConnect.OnTriggered(func() {
+		if s.autoConnect.IsChecked() {
+			s.reconnectSaved()
+		} else {
+			s.stopReconnect()
+			if s.session != nil && s.session.client == nil {
+				s.offlineStatus(len(s.items))
+			}
+		}
+	})
+	account.AddAction(s.autoConnect)
 	for _, b := range []*qt.QToolButton{s.syncButton, s.refresh, s.account} {
 		a := b.DefaultAction()
 		s.AddAction(a)

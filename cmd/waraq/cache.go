@@ -43,6 +43,7 @@ func (s *shell) showLibrary(lib store.Library) {
 		return
 	}
 	s.connected(&session{initial: lib})
+	s.reconnectSaved()
 }
 
 func (s *shell) currentView() store.View {
@@ -59,6 +60,7 @@ func (s *shell) currentView() store.View {
 	}
 	if s.session != nil {
 		v.FullHistoryHead = s.session.fullHead
+		v.AutoConnect = s.autoConnect.IsChecked()
 	}
 	if s.current != nil {
 		v.Article = s.current.id

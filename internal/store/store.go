@@ -81,6 +81,7 @@ type View struct {
 	FullHistoryHead        string `json:",omitempty"`
 	Scroll, ListScroll     int
 	ReaderView             bool
+	AutoConnect            bool
 	Geometry, Splitter     []byte
 	Changes                map[string]Positions `json:"-"`
 }

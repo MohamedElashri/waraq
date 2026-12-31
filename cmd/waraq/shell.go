@@ -33,6 +33,9 @@ type shell struct {
 	account                        *qt.QToolButton
 	status                         *qt.QLabel
 	accountSummary                 *qt.QAction
+	autoConnect                    *qt.QAction
+	retryConnect                   *qt.QTimer
+	stopConnect                    context.CancelFunc
 	attention                      bool
 	session                        *session
 	transport                      http.RoundTripper

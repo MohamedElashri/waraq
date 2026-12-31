@@ -16,6 +16,7 @@ import (
 type refresh struct {
 	edits  []store.Edit
 	saving bool
+	resume bool
 }
 
 type flags struct{ read, starred bool }
@@ -153,6 +154,10 @@ func (s *shell) finishSync(lib store.Library, err error) {
 			s.refreshTree(c.subs)
 		}
 		s.load(articles(c.subs, lib.Articles))
+		if r.resume && c.download == nil {
+			c.download = newDownload(s.historyLimit)
+			c.download.reconcile = true
+		}
 	}
 	if c.failure != nil {
 		s.refresh.DefaultAction().SetEnabled(true)

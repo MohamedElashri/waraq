@@ -18,6 +18,7 @@ type updateControls struct {
 	transport http.RoundTripper
 	cancel    context.CancelFunc
 	installed string
+	restart   bool
 }
 
 func (s *shell) setupUpdates(open func(*qt.QUrl) bool) {
@@ -52,6 +53,12 @@ func (s *shell) stopUpdateCheck() {
 func (s *shell) checkUpdates(manual bool) {
 	u := &s.updates
 	if !u.check.IsEnabled() {
+		return
+	}
+	if u.installed != "" {
+		if manual {
+			s.promptRestart()
+		}
 		return
 	}
 	c := s.session
@@ -97,14 +104,15 @@ func (s *shell) updateResult(icon qt.QMessageBox__Icon, title, detail string) {
 	box.Open()
 }
 
+func (s *shell) promptRestart() {
+	u := &s.updates
+	s.confirmAction("Waraq Update", "Waraq "+u.installed+" is installed.",
+		"Restart now to use the new version, or cancel to keep reading.",
+		"Restart", func() { u.restart = s.Close() })
+}
+
 func (s *shell) showUpdate(r update.Release, manual bool) {
 	u := &s.updates
-	if r.Version == u.installed {
-		if manual {
-			s.updateResult(qt.QMessageBox__Information, "Waraq "+r.Version+" is installed.", "Restart Waraq to use the new version.")
-		}
-		return
-	}
 	if version != "dev" && !r.NewerThan(version) {
 		if manual {
 			s.updateResult(qt.QMessageBox__Information, "Waraq "+version+" is up to date.", "Automatic checks run daily while connected to FreshRSS.")
@@ -146,6 +154,6 @@ func (s *shell) installUpdate(r update.Release) {
 			return
 		}
 		u.installed = r.Version
-		s.showUpdate(r, true)
+		s.promptRestart()
 	})
 }

@@ -82,6 +82,10 @@ func TestManaged(t *testing.T) {
 	if !managed(home, bin, "0.1.0") || managed(home, bin, "0.0.1") || managed(home, "/usr/bin/waraq", "0.1.0") {
 		t.Fatal("wrong installation detected")
 	}
+	t.Setenv("HOME", home)
+	if err := Restart("0.2.0"); err == nil || !strings.Contains(err.Error(), "installation changed") {
+		t.Fatalf("restart should reject a changed installation before launching: %v", err)
+	}
 	if err := (Release{"0.2.0", strings.Repeat("a", 64)}).Install("0.1.0"); err == nil {
 		t.Fatal("unmanaged binary eligible for update")
 	}

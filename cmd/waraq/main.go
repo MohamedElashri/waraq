@@ -11,6 +11,7 @@ import (
 	"github.com/mappu/miqt/qt6/mainthread"
 
 	"waraq/internal/reader"
+	"waraq/internal/update"
 )
 
 //go:embed assets/waraq.svg
@@ -73,6 +74,11 @@ func main() {
 		}
 		if err := window.db.Close(); err != nil {
 			fmt.Fprintln(os.Stderr, "Could not close the local library.")
+		}
+	}
+	if window.updates.restart {
+		if err := update.Restart(window.updates.installed); err != nil {
+			qt.QMessageBox_Critical(nil, "Waraq Update", "Could not restart Waraq. Open it again from the application menu.")
 		}
 	}
 }

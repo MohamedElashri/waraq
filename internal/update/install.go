@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -26,9 +27,12 @@ func Managed(current string) bool {
 	return managed(home, exe, current)
 }
 
+func installedBinary(home string) string {
+	return filepath.Join(home, ".local", "lib", "waraq", "bin", "waraq")
+}
+
 func managed(home, exe, current string) bool {
-	dir := filepath.Join(home, ".local", "lib", "waraq")
-	bin := filepath.Join(dir, "bin", "waraq")
+	bin := installedBinary(home)
 	if exe != bin || numbers(current) == nil {
 		return false
 	}
@@ -36,8 +40,23 @@ func managed(home, exe, current string) bool {
 	if err != nil || link != bin {
 		return false
 	}
-	v, err := os.ReadFile(filepath.Join(dir, ".version"))
+	v, err := os.ReadFile(filepath.Join(home, ".local", "lib", "waraq", ".version"))
 	return err == nil && strings.TrimSpace(string(v)) == current
+}
+
+// Restart replaces the process after Qt and the library have shut down.
+// The old executable was moved away during installation, so resolve the new
+// binary from the same managed location the installer uses.
+func Restart(installed string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	bin := installedBinary(home)
+	if !managed(home, bin, installed) {
+		return errors.New("installation changed before restart")
+	}
+	return syscall.Exec(bin, []string{bin}, os.Environ())
 }
 
 // Install runs only the installer shipped in this executable. Pass the pinned

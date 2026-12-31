@@ -93,8 +93,9 @@ These changes apply to FreshRSS immediately.
 
 Find your version under **Menu > About Waraq**. Waraq checks GitHub daily
 while signed in. You can also use **Menu > Check for Updates**.
-If you installed with curl, approve the update and restart
-Waraq. Other installations open the release page.
+If you installed with curl, approve the update and choose **Restart** or
+**Cancel**. Cancel keeps Waraq running until you reopen it. Other installations
+open the release page.
 
 ## Looks
 

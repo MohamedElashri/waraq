@@ -115,12 +115,16 @@ func checkUpdates(t *testing.T) {
 	}
 	box.Close()
 	u.installed = "0.2.0"
-	s.showUpdate(update.Release{Version: u.installed}, true)
+	s.promptRestart()
 	box = dialog()
-	if !strings.Contains(box.Text(), u.installed) || !strings.Contains(box.InformativeText(), "Restart") {
+	if !strings.Contains(box.Text(), u.installed) || !strings.Contains(box.InformativeText(), "Restart") || box.DefaultButton().Text() != "Cancel" {
 		t.Fatal("installed updates must explain how to start the new version")
 	}
-	box.Close()
+	box.DefaultButton().Click()
+	s.checkUpdates(false)
+	if !s.IsVisible() || u.restart || qt.QApplication_ActiveModalWidget() != nil {
+		t.Fatal("cancel should keep reading without another automatic prompt")
+	}
 
 	opened = ""
 	for _, action := range s.menu.Actions() {
@@ -147,5 +151,25 @@ func checkUpdates(t *testing.T) {
 	if opened != "https://github.com/MohamedElashri/waraq/issues" {
 		t.Fatal("About did not open the issue tracker on request")
 	}
-	s.Close()
+	restart := func() {
+		t.Helper()
+		u.check.Trigger()
+		for _, button := range dialog().Buttons() {
+			if button.Text() == "Restart" {
+				button.Click()
+				return
+			}
+		}
+		t.Fatal("missing Restart action")
+	}
+	s.bulk.saving = true
+	restart()
+	if u.restart || !s.IsVisible() {
+		t.Fatal("restart bypassed a pending save")
+	}
+	s.bulk.saving = false
+	restart()
+	if !u.restart || s.IsVisible() {
+		t.Fatal("confirmed restart should close the reader")
+	}
 }

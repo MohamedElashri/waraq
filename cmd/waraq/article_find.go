@@ -132,16 +132,20 @@ func withoutIsolates(text string) string {
 }
 
 // Ignore directional isolates when finding a phrase, then include any
-// internal controls in the Qt selection. Leave combining marks intact.
+// internal controls and trailing vowel marks in the Qt selection.
 func findMatches(text, query string) []articleMatch {
 	if query == "" {
 		return nil
 	}
-	var controls []int
+	type omitted struct {
+		pos  int
+		mark bool
+	}
+	var controls []omitted
 	pos := 0
 	text = strings.Map(func(r rune) rune {
-		if isIsolate(r) {
-			controls = append(controls, pos)
+		if isIsolate(r) || vocalization(r) {
+			controls = append(controls, omitted{pos, vocalization(r)})
 			return -1
 		}
 		pos += utf16.RuneLen(r)
@@ -157,12 +161,12 @@ func findMatches(text, query string) []articleMatch {
 			return matches
 		}
 		pos += cursorLength(before)
-		for hidden < len(controls) && controls[hidden] <= pos {
+		for hidden < len(controls) && controls[hidden].pos <= pos {
 			hidden++
 		}
 		start := pos + hidden
 		pos += length
-		for hidden < len(controls) && controls[hidden] < pos {
+		for hidden < len(controls) && (controls[hidden].pos < pos || controls[hidden].pos == pos && controls[hidden].mark) {
 			hidden++
 		}
 		matches = append(matches, articleMatch{start, pos + hidden})
@@ -172,7 +176,7 @@ func findMatches(text, query string) []articleMatch {
 
 func (s *shell) searchArticle() {
 	f := &s.find
-	query := strings.ToLower(withoutIsolates(f.entry.Text()))
+	query := searchKey(f.entry.Text())
 	f.matches = nil
 	if query != "" {
 		f.matches = findMatches(s.view.ToPlainText(), query)

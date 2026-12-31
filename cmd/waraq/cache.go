@@ -97,6 +97,8 @@ func (s *shell) saveView(disconnect bool) bool {
 }
 
 func (s *shell) resetLibrary(subs []freshrss.Subscription, items []article, v store.View) {
+	s.stopSearch()
+	s.index = searchIndex{}
 	s.bulk.selected = nil
 	s.positions = v.Changes
 	s.closeArticleFind()

@@ -101,7 +101,7 @@ func (s *shell) prepareReader() {
 	if a == nil || p.id != a.id || p.original != a.original || p.feed != a.feedID {
 		p.reset(a)
 		if a != nil && a.readerHTML != "" {
-			p.on = s.readerMatch(strings.ToLower(strings.TrimSpace(s.search.Text()))) || (s.session != nil && s.session.readerFeeds[a.feedID])
+			p.on = s.readerMatch(searchKey(strings.TrimSpace(s.search.Text()))) || (s.session != nil && s.session.readerFeeds[a.feedID])
 		}
 	}
 	s.readerActions()
@@ -109,7 +109,7 @@ func (s *shell) prepareReader() {
 
 func (s *shell) readerMatch(query string) bool {
 	a := s.current
-	return a != nil && query != "" && strings.Contains(a.readerText, query) && !strings.Contains(strings.ToLower(a.name+" "+a.text), query)
+	return a != nil && query != "" && strings.Contains(searchKey(a.readerText), query) && !strings.Contains(searchKey(a.name+" "+a.text), query)
 }
 
 func (s *shell) switchReader() {
@@ -169,6 +169,7 @@ func (s *shell) toggleReader() {
 			return
 		}
 		s.current.readerHTML, s.current.readerText = content.HTML, strings.ToLower(content.Text)
+		s.index.query = ""
 		s.switchReader()
 		s.update(true)
 	})

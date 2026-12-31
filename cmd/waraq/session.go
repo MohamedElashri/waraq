@@ -188,6 +188,7 @@ func (s *shell) stopExpiredRequests(err error) {
 }
 
 func (s *shell) cancelRequests() {
+	s.stopSearch()
 	s.stopReconnect()
 	s.uploadTimer.Stop()
 	s.stopUpdateCheck()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"testing"
@@ -127,6 +128,52 @@ func checkMixedArticle(t *testing.T) {
 		if got := qt.QGuiApplication_Clipboard().Text(); got != phrase {
 			t.Fatalf("copied %q, want %q", got, phrase)
 		}
+	}
+	s.Close()
+}
+
+func checkIndexedSearch(t *testing.T) {
+	const word = "خَبَرٌ"
+	items := make([]article, 1100)
+	for i := range items {
+		items[i] = article{id: fmt.Sprint(i), name: "Test", text: strings.Repeat("English", 40)}
+	}
+	items[12].text = word
+	items[12].html = "<p>\U00010400 " + word + " end</p>"
+	items[19].name = "العَرَبِيُّ"
+	items[23].readerText = "مَقَالٌ"
+	s := newShell(items, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	verify := func(q, id string) {
+		t.Helper()
+		s.search.SetText(q)
+		waitForGUI(t, func() bool { return s.index.cancel == nil })
+		if s.bulk.matches != 1 || s.current == nil || s.current.id != id {
+			t.Fatal("wrong search result", q)
+		}
+	}
+	s.search.SetText("English")
+	s.search.SetText("missing")
+	verify("العربي", "19")
+	verify("مقال", "23")
+	verify("خبر", "12")
+	s.openArticleFind()
+	s.find.entry.SetText("خبر")
+	cursor := s.view.TextCursor()
+	defer releaseCursor(cursor)
+	if cursor.SelectedText() != word {
+		t.Fatal("selection lost tashkeel or UTF-16 offsets")
+	}
+	s.view.Copy()
+	if qt.QGuiApplication_Clipboard().Text() != word {
+		t.Fatal("copied text changed")
+	}
+	s.search.SetText("English")
+	s.search.Clear()
+	qt.QCoreApplication_ProcessEvents()
+	if s.bulk.matches != 1100 || s.index.cancel != nil {
+		t.Fatal("stale results after clear")
 	}
 	s.Close()
 }

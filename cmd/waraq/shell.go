@@ -645,8 +645,8 @@ func (s *shell) load(items []article) {
 	}
 }
 
-// A filter change may preview a match. Refreshes and flag changes keep the
-// article open even when it no longer has a row in the filtered list.
+// A new filter starts with matching rows. While reading, keep the current
+// row through read-state changes without bypassing the feed or search.
 func (s *shell) update(keepOpen bool) {
 	s.list.BlockSignals(true)
 	if keepOpen {
@@ -661,7 +661,10 @@ func (s *shell) update(keepOpen bool) {
 	first, selected, matches, unread := -1, -1, 0, 0
 	for i := range s.items {
 		a := &s.items[i]
-		show := (!only || !a.read) && filter.match(a) && (query == "" || strings.Contains(strings.ToLower(a.name+" "+a.text), query) || strings.Contains(a.readerText, query))
+		keep := keepOpen && a == s.current
+		inScope := filter.match(a) || (keep && filter.key == "unread")
+		show := inScope && (!only || !a.read || keep) &&
+			(query == "" || strings.Contains(strings.ToLower(a.name+" "+a.text), query) || strings.Contains(a.readerText, query))
 		row := s.list.Item(i)
 		row.SetHidden(!show)
 		if !show {

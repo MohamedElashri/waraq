@@ -162,8 +162,7 @@ func (s *shell) step(delta int) {
 	s.selectRow(s.adjacent(delta))
 }
 
-// The open article may have just left Unread. Walk from its position
-// in the snapshot, wrapping once, without leaving the filtered timeline.
+// Walk from the open article, wrapping once within the filtered timeline.
 func (s *shell) unreadRow() int {
 	if s.current == nil {
 		return -1
@@ -249,7 +248,7 @@ func (s *shell) listKeys() {
 			return
 		default:
 			// Qt navigates from the focused row, which can differ from the
-			// preview. Only fall back to the reader when its row left Unread.
+			// preview. Only fall back to the reader when a filter has hidden its row.
 			before := s.list.CurrentRow()
 			if before < 0 {
 				switch qt.Key(e.Key()) {

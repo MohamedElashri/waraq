@@ -1,40 +1,28 @@
 package main
 
 import (
-	"strings"
-	"time"
+	"slices"
 
 	qt "github.com/mappu/miqt/qt6"
 
+	"waraq/internal/reader"
 	"waraq/internal/store"
 )
 
-func (s *shell) showAppearance() {
-	d := qt.NewQDialog(s.QWidget)
-	d.SetAttribute(qt.WA_DeleteOnClose)
-	d.SetWindowTitle("Reader Appearance")
-	unit := d.FontMetrics().LineSpacing()
-	layout := qt.NewQVBoxLayout(d.QWidget)
-	layout.SetContentsMargins(unit, unit, unit, unit)
-	layout.SetSpacing(unit)
-	row := qt.NewQHBoxLayout2()
-	row.SetSpacing(unit)
-	layout.AddLayout2(row.QLayout, 1)
-	form := qt.NewQFormLayout2()
-	form.SetFieldGrowthPolicy(qt.QFormLayout__AllNonFixedFieldsGrow)
-	form.SetFormAlignment(qt.AlignTop)
-	form.SetVerticalSpacing(unit)
-	row.AddLayout(form.QLayout)
+func (s *shell) readerSettings(page *qt.QVBoxLayout, theme *qt.QComboBox, unit int,
+	withInterface func(store.Appearance) store.Appearance, changed func()) (func() store.Appearance, *qt.QCheckBox, func()) {
+	tabs := qt.NewQTabWidget2()
+	tabs.SetAccessibleName("Reading settings sections")
+	page.AddWidget2(tabs.QWidget, 1)
+	textPanel := qt.NewQWidget2()
+	textLayout := qt.NewQVBoxLayout(textPanel)
+	tabs.AddTab(textPanel, "Typography")
+	behaviorPanel := qt.NewQWidget2()
+	behaviorLayout := qt.NewQVBoxLayout(behaviorPanel)
+	tabs.AddTab(behaviorPanel, "Article behavior")
 
-	choice := func(label string, options []string) *qt.QComboBox {
-		box := qt.NewQComboBox2()
-		box.SetAccessibleName(strings.ReplaceAll(label, "&", ""))
-		box.AddItems(options)
-		form.AddRow3(label, box.QWidget)
-		return box
-	}
-	theme := choice("&Theme", themes)
-	family := choice("&Font", append([]string{"System default"}, qt.QFontDatabase_Families()...))
+	form := settingsForm(textLayout, unit)
+	family := settingsChoice(form, "&Font", append([]string{"System default"}, qt.QFontDatabase_Families()...), "")
 	family.SetSizeAdjustPolicy(qt.QComboBox__AdjustToMinimumContentsLengthWithIcon)
 	family.SetMinimumContentsLength(16)
 	size := qt.NewQSpinBox2()
@@ -42,60 +30,84 @@ func (s *shell) showAppearance() {
 	size.SetSuffix(" pt")
 	size.SetAccessibleName("Text size")
 	form.AddRow3("Text &size", size.QWidget)
-	line := choice("&Line spacing", spacings)
-	paragraph := choice("&Paragraph spacing", spacings)
-	width := choice("Maximum &width", widths)
-	width.SetToolTip("The article fits the available space up to this width. Use F11 for more room.")
-
-	preview := newReader(d.QWidget, func(*qt.QUrl) bool { return false })
-	preview.SetAccessibleName("Article preview")
-	preview.SetTabChangesFocus(true)
-	preview.SetMinimumWidth(12 * unit)
-	row.AddWidget2(preview.QWidget, 1)
-	buttons := qt.NewQDialogButtonBox4(qt.QDialogButtonBox__Ok | qt.QDialogButtonBox__Cancel | qt.QDialogButtonBox__RestoreDefaults)
-	buttons.OnAccepted(d.Accept)
-	buttons.OnRejected(d.Reject)
-	layout.AddWidget(buttons.QWidget)
-
-	sample := article{
-		feed: "Field Notes", name: "Listening to the lake", author: "Mira Bell",
-		published: time.Date(2026, 5, 18, 6, 15, 0, 0, time.Local),
-		html: `<p>At six the lake was still. From the pier, we could hear a bicycle bell on the far bank. Then the first ferry turned the corner.</p>
-			<p>We marked the waterline in chalk and waited for the next crossing. With each pass, the water climbed a little higher up the steps.</p>`,
+	line := settingsChoice(form, "&Line spacing", spacings, s.appearance.LineSpacing)
+	paragraph := settingsChoice(form, "&Paragraph spacing", spacings, s.appearance.ParagraphSpacing)
+	width := settingsChoice(form, "Maximum &width", widths, s.appearance.ColumnWidth)
+	width.SetToolTip("The article fits the available space up to this width.")
+	alignments := []string{"", "left", "center", "right", "justify"}
+	alignment := settingsChoice(form, "Text &alignment", []string{"Automatic", "Left", "Center", "Right", "Justified"}, "")
+	alignment.SetCurrentIndex(max(0, slices.Index(alignments, s.appearance.TextAlignment)))
+	behavior := settingsForm(behaviorLayout, unit)
+	defaultView := settingsChoice(behavior, "Default article &view", []string{"Feed article", "Prefer saved Reader View"}, "")
+	defaultView.SetToolTip("Show Reader View for newly selected articles when its text is already saved on this device.")
+	if s.appearance.DefaultReaderView == savedReaderView {
+		defaultView.SetCurrentIndex(1)
 	}
-	var draft store.Appearance
-	preview.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
-		super(e)
-		centerArticle(preview, draft)
-	})
-	refresh := func() {
-		draft = store.Appearance{
-			Theme: theme.CurrentText(), FontSize: size.Value(), LineSpacing: line.CurrentText(),
+	links := settingsChoice(behavior, "Link &clicks", []string{"Open in browser", "Copy address"}, "")
+	if s.appearance.LinkAction == copyReaderLink {
+		links.SetCurrentIndex(1)
+	}
+	details := settingsCheck(behavior, "Show author and publication &date", !s.appearance.HideArticleDetails)
+	markRead := settingsCheck(behavior, "Mark &read when leaving an article", s.readOnLeave.IsChecked())
+	markRead.SetEnabled(s.readOnLeave.IsEnabled())
+	if !s.readOnLeave.IsEnabled() {
+		settingsHint(behavior, "Connect a FreshRSS account to change automatic read marking.")
+	}
+	behaviorLayout.AddStretch()
+
+	preview := newReader(nil, func(*qt.QUrl) bool { return false })
+	preview.SetAccessibleName("Article preview")
+	preview.SetFocusPolicy(qt.NoFocus)
+	preview.SetFrameShape(qt.QFrame__StyledPanel)
+	preview.SetMinimumHeight(8 * unit)
+	textLayout.AddWidget2(preview.QWidget, 1)
+	const sample = `<h1>Listening to the lake</h1>
+		<p>At six the lake was still. From the pier, we could hear a bicycle bell on the far bank.</p>
+		<p>We marked the waterline in chalk and waited for the next crossing.</p>`
+
+	values := func() store.Appearance {
+		a := store.Appearance{Theme: theme.CurrentText(), FontSize: size.Value(), LineSpacing: line.CurrentText(),
 			ParagraphSpacing: paragraph.CurrentText(), ColumnWidth: width.CurrentText(),
-		}
+			TextAlignment: alignments[alignment.CurrentIndex()], HideArticleDetails: !details.IsChecked()}
 		if family.CurrentIndex() > 0 {
-			draft.FontFamily = family.CurrentText()
+			a.FontFamily = family.CurrentText()
 		}
-		setTypography(preview, draft)
-		showArticle(preview, &sample)
+		if defaultView.CurrentIndex() == 1 {
+			a.DefaultReaderView = savedReaderView
+		}
+		if links.CurrentIndex() == 1 {
+			a.LinkAction = copyReaderLink
+		}
+		return withInterface(a)
+	}
+	refresh := func() {
+		a := values()
+		setPreviewTheme(preview, a.Theme, a.AccentColor)
+		setTypography(preview, a)
+		renderReaderHTML(preview, sample, reader.Header{BodyAlignment: a.TextAlignment}, nil)
 	}
 	fill := func(a store.Appearance) {
-		theme.SetCurrentText(a.Theme)
 		family.SetCurrentIndex(max(0, family.FindText(a.FontFamily)))
 		size.SetValue(a.FontSize)
 		line.SetCurrentText(a.LineSpacing)
 		paragraph.SetCurrentText(a.ParagraphSpacing)
 		width.SetCurrentText(a.ColumnWidth)
+		alignment.SetCurrentIndex(max(0, slices.Index(alignments, a.TextAlignment)))
 	}
 	fill(s.appearance)
 	refresh()
-	for _, box := range []*qt.QComboBox{theme, family, line, paragraph, width} {
-		box.OnCurrentIndexChanged(func(int) { refresh() })
+	preview.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
+		super(e)
+		centerArticle(preview, values())
+	})
+	for _, box := range []*qt.QComboBox{theme, family, line, paragraph, width, alignment} {
+		box.OnCurrentIndexChanged(func(int) { refresh(); changed() })
 	}
-	size.OnValueChanged(func(int) { refresh() })
-	buttons.Button(qt.QDialogButtonBox__RestoreDefaults).OnClicked(func() { fill(defaultAppearance()) })
-	d.OnAccepted(func() { s.applyAppearance(draft) })
-	fitWindow(d.QWidget, min(s.Width(), 60*unit), min(s.Height(), 31*unit))
-	theme.SetFocus()
-	d.Open()
+	for _, box := range []*qt.QComboBox{defaultView, links} {
+		box.OnCurrentIndexChanged(func(int) { changed() })
+	}
+	details.OnToggled(func(bool) { changed() })
+	size.OnValueChanged(func(int) { refresh(); changed() })
+	settingsButton(form, "", "Restore Text &Defaults", func() { fill(defaultAppearance()) })
+	return values, markRead, refresh
 }

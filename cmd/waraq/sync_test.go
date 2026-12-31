@@ -127,12 +127,21 @@ func checkSync(t *testing.T) {
 	if !s.syncTimer.IsActive() || s.syncTimer.Interval() != 900000 {
 		t.Fatal("missing 15 minute sync timer")
 	}
+	s.applySyncPreferences(30, 4)
+	if s.syncTimer.Interval() != 1800000 || s.notificationMin != 4 {
+		t.Fatal("custom refresh interval or notification minimum was not applied")
+	}
 	s.syncTimer.SetSingleShot(true)
 	s.syncTimer.Start(5)
 	waitForGUI(t, func() bool { return c.syncFailure != nil })
 	saved, err := db.Restore(t.Context())
 	if err != nil || len(saved.Articles) != 4 || len(saved.Subscriptions) != 0 || len(s.items) != 4 || s.syncButton.Text() != "Retry sync" || !s.syncButton.IsEnabled() {
 		t.Fatal("failed second page must leave the entire library intact and allow retry")
+	}
+	s.applySyncPreferences(manualSync, 4)
+	s.periodicRefresh()
+	if c.syncing != nil || !s.syncButton.IsEnabled() {
+		t.Fatal("manual-only refresh must suspend periodic sync and allow manual retry")
 	}
 	s.star.Click()
 	s.syncButton.Click()
@@ -216,8 +225,8 @@ func checkSync(t *testing.T) {
 	if s.session != nil || s.current != nil || len(s.items) != 0 || s.IsVisible() || !s.signIn.demo.IsVisible() {
 		t.Fatal("cancelled sync reopened the disconnected library")
 	}
-	if s.syncButton.IsVisible() || s.syncTimer.IsActive() {
-		t.Fatal("disconnect left sync enabled")
+	if s.syncButton.IsVisible() || s.syncTimer.IsActive() || s.syncMinutes != 0 || s.notificationMin != 0 {
+		t.Fatal("disconnect retained the previous account's sync state")
 	}
 	s.Close()
 }
@@ -271,8 +280,15 @@ func TestArrivalCount(t *testing.T) {
 		{ID: "backfill", FeedID: "feed/1", Published: 2}, {ID: "already read", FeedID: "feed/1", Published: 6, Read: true},
 		{ID: "new feed", FeedID: "feed/2", Published: 7},
 	}
-	if arrivalCount(items, rows) != 1 || arrivalCount(nil, rows) != 0 {
+	if notificationArrivalCount(items, rows, 0) != 1 || notificationArrivalCount(nil, rows, 0) != 0 {
 		t.Fatal("counted an old, read or previously cached article")
+	}
+	if notificationArrivalCount(items, rows, 2) != 0 {
+		t.Fatal("count below the notification minimum")
+	}
+	rows = append(rows, store.Article{ID: "another arrival", FeedID: "feed/1", Published: 7})
+	if notificationArrivalCount(items, rows, 2) != 2 {
+		t.Fatal("count equal to the notification minimum should notify")
 	}
 }
 

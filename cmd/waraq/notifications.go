@@ -18,7 +18,7 @@ func (s *shell) readingPreferences(v store.View, enabled bool) {
 
 // A new subscription or a flag reconciliation can add historical articles.
 // Only count previously unseen, unread items at the head of established feeds.
-func arrivalCount(items []article, rows []store.Article) int {
+func notificationArrivalCount(items []article, rows []store.Article, minimum int) int {
 	latest := make(map[string]int64)
 	known := make(map[string]bool, len(items))
 	for _, a := range items {
@@ -31,11 +31,14 @@ func arrivalCount(items []article, rows []store.Article) int {
 			n++
 		}
 	}
+	if n < max(1, minimum) {
+		return 0
+	}
 	return n
 }
 
 func (s *shell) notifyArrivals(rows []store.Article) {
-	count := arrivalCount(s.items, rows)
+	count := notificationArrivalCount(s.items, rows, s.notificationMin)
 	if count == 0 {
 		return
 	}

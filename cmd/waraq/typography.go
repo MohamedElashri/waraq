@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 
 	qt "github.com/mappu/miqt/qt6"
@@ -42,6 +43,15 @@ func (s *shell) applyAppearance(a store.Appearance) {
 	if a.FontFamily != "" && !qt.QFontDatabase_HasFamily(a.FontFamily) {
 		a.FontFamily = ""
 	}
+	if a.InterfaceFont != "" && !qt.QFontDatabase_HasFamily(a.InterfaceFont) {
+		a.InterfaceFont = ""
+	}
+	if a.InterfaceSize <= interfaceSizeDefault || a.InterfaceSize > interfaceSizeMax {
+		a.InterfaceSize = 0
+	}
+	if _, ok := accentHue(a.AccentColor); !ok {
+		a.AccentColor = ""
+	}
 	a.Theme = validChoice(a.Theme, themes, defaults.Theme)
 	a.LineSpacing = validChoice(a.LineSpacing, spacings, defaults.LineSpacing)
 	a.ParagraphSpacing = validChoice(a.ParagraphSpacing, spacings, defaults.ParagraphSpacing)
@@ -49,7 +59,15 @@ func (s *shell) applyAppearance(a store.Appearance) {
 	if a == s.appearance {
 		return
 	}
+	themeChanged := a.Theme != s.appearance.Theme || a.AccentColor != s.appearance.AccentColor
+	fontChanged := a.InterfaceFont != s.appearance.InterfaceFont || a.InterfaceSize != s.appearance.InterfaceSize
 	s.appearance = a
+	if themeChanged {
+		s.setAppTheme(a.Theme, a.AccentColor)
+	}
+	if fontChanged {
+		s.setInterfaceFont(a.InterfaceFont, a.InterfaceSize)
+	}
 	s.resetSize.SetIconText(fmt.Sprintf("%d pt", a.FontSize))
 	s.larger.DefaultAction().SetEnabled(a.FontSize < 22)
 	s.smaller.DefaultAction().SetEnabled(a.FontSize > 10)
@@ -59,7 +77,9 @@ func (s *shell) applyAppearance(a store.Appearance) {
 // Reflow the current story without treating a style or byline change as navigation.
 func (s *shell) rerender() {
 	pos := s.scrollPosition()
-	setTypography(s.view, s.appearance)
+	// Qt may deliver the inherited widget palette change after this reflow.
+	// The application palette already contains the newly applied colors.
+	setTypographyWithPalette(s.view, s.appearance, qt.QGuiApplication_Palette())
 	s.render()
 	if pos.Max > 0 {
 		s.scrollToPosition(pos)
@@ -92,13 +112,20 @@ func centerArticle(view *qt.QTextBrowser, a store.Appearance) {
 }
 
 func setTypography(view *qt.QTextBrowser, a store.Appearance) {
+	setTypographyWithPalette(view, a, view.Palette())
+}
+
+func setTypographyWithPalette(view *qt.QTextBrowser, a store.Appearance, palette *qt.QPalette) {
+	defer runtime.KeepAlive(palette)
+	font := readerWidgetFont(view)
+	defer font.Delete()
 	centerArticle(view, a)
-	linkStyle := articlePalette(view, a.Theme)
-	palette := view.Palette()
+	linkStyle := ""
+	if a.Theme != "System" || a.AccentColor != "" {
+		linkStyle = "a { color: " + palette.ColorWithCr(qt.QPalette__Link).Name() + "; }"
+	}
 	secondary := secondaryText(palette.ColorWithCr(qt.QPalette__Text), palette.ColorWithCr(qt.QPalette__Base))
 	defer secondary.Delete()
-	font := qt.NewQFont5(view.Font())
-	defer font.Delete()
 	if a.FontFamily != "" {
 		font.SetFamily(a.FontFamily)
 	}
@@ -141,35 +168,4 @@ func sourceHeight(view *qt.QTextBrowser, size int) int {
 	metrics := qt.NewQFontMetrics2(face, view.QPaintDevice)
 	defer metrics.Delete()
 	return metrics.Height()
-}
-
-// Set only the article's paper and ink. Keep native controls and selection
-// colors, and adapt the desktop link hue to contrast with the chosen paper.
-func articlePalette(view *qt.QTextBrowser, theme string) string {
-	p := qt.NewQPalette()
-	defer p.Delete()
-	if theme == "System" {
-		view.SetPalette(p)
-		return ""
-	}
-	base := p.ColorWithCr(qt.QPalette__Base).Lightness()
-	text := p.ColorWithCr(qt.QPalette__Text).Lightness()
-	dark, light := min(base, text, 52), max(base, text, 225)
-	hue := p.ColorWithCr(qt.QPalette__Link).HslHue()
-	paper, ink := qt.QColor_FromHsl(0, 0, light), qt.QColor_FromHsl(0, 0, dark)
-	link := qt.QColor_FromHsl(hue, 170, 76)
-	switch theme {
-	case "Dark":
-		paper = qt.QColor_FromHsl(0, 0, max(30, dark))
-		ink = qt.QColor_FromHsl(0, 0, min(235, light))
-		link = qt.QColor_FromHsl(hue, 175, 192)
-	case "Sepia":
-		paper = qt.QColor_FromHsl(42, 155, min(232, light))
-		ink = qt.QColor_FromHsl(30, 78, max(50, dark))
-	}
-	p.SetColor2(qt.QPalette__Base, paper)
-	p.SetColor2(qt.QPalette__Text, ink)
-	p.SetColor2(qt.QPalette__Link, link)
-	view.SetPalette(p)
-	return "a { color: " + link.Name() + "; }"
 }

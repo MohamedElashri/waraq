@@ -52,6 +52,7 @@ func (s *shell) currentView() store.View {
 	s.savePanes()
 	workspace := s.workspace
 	workspace.Splitters = maps.Clone(workspace.Splitters)
+	workspace.Shortcuts = maps.Clone(workspace.Shortcuts)
 	v := store.View{
 		Workspace: workspace, History: s.historyLimit, Saved: s.saved, Filter: s.advanced,
 		Changes: s.positions, Timeline: s.timeline,
@@ -64,6 +65,7 @@ func (s *shell) currentView() store.View {
 		v.AutoConnect = s.autoConnect.IsChecked()
 		v.ManualRead = !s.readOnLeave.IsChecked()
 		v.Notify = s.notify.IsChecked()
+		v.SyncMinutes, v.NotificationMin = s.syncMinutes, s.notificationMin
 		v.UnreadOnly = s.unreadOnly.IsChecked()
 		for _, f := range s.filters {
 			if f.node.ChildCount() > 0 && !f.node.IsExpanded() {

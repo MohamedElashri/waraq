@@ -247,6 +247,22 @@ func checkMenus(t *testing.T) {
 		t.Fatal("F10 did not show application menu")
 	}
 	checkAnchor("F10")
+	var menuOrder []string
+	for _, action := range s.menu.Actions() {
+		if action.IsSeparator() {
+			menuOrder = append(menuOrder, "|")
+		} else {
+			menuOrder = append(menuOrder, action.Text())
+		}
+	}
+	if want := []string{
+		"Find Articles", "Find in Article", "Search Options", "Navigate", "|",
+		"Article", "Selection", "View", "|",
+		"Account", "Settings...", "Keyboard Shortcuts", "|",
+		"Check for Updates...", "About Waraq", "Quit",
+	}; !slices.Equal(menuOrder, want) {
+		t.Fatalf("menu order = %q, want %q", menuOrder, want)
+	}
 	if s.syncButton.DefaultAction().IsEnabled() || !s.refresh.DefaultAction().IsEnabled() {
 		t.Fatal("wrong connection actions in sample mode")
 	}
@@ -294,17 +310,19 @@ func checkMenus(t *testing.T) {
 	s.list.SetFocus()
 	events()
 	press(qt.Key_Comma, qt.ControlModifier, ",")
-	if dialog := qt.QApplication_ActiveModalWidget(); dialog == nil || dialog.WindowTitle() != "Reader Appearance" {
-		t.Fatal("Ctrl+, did not open Reader Appearance")
+	if dialog := qt.QApplication_ActiveModalWidget(); dialog == nil || dialog.WindowTitle() != "Settings" {
+		t.Fatal("Ctrl+, did not open Settings")
 	}
 	press(qt.Key_End, qt.NoModifier, "")
+	press(qt.Key_Home, qt.NoModifier, "")
 	press(qt.Key_Tab, qt.NoModifier, "")
-	if qt.QApplication_FocusWidget().AccessibleName() != "Font" {
-		t.Fatal("Tab should move from Theme to Font")
+	if qt.QApplication_FocusWidget().AccessibleName() != "App theme" {
+		t.Fatal("Tab should move from the categories to the selected page")
 	}
+	press(qt.Key_End, qt.NoModifier, "")
 	press(qt.Key_Escape, qt.NoModifier, "")
 	if qt.QApplication_ActiveModalWidget() != nil || s.appearance != defaultAppearance() || s.current.read {
-		t.Fatal("canceling the appearance preview changed the reader")
+		t.Fatal("canceling the settings preview changed the reader")
 	}
 	s.ActivateWindow()
 	s.list.SetFocus()

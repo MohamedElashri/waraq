@@ -12,7 +12,14 @@ import (
 func (s *shell) readerPane(open func(*qt.QUrl) bool) {
 	layout := s.pane(222)
 	s.imageCommands()
-	s.view = newReader(nil, open)
+	s.view = newReader(nil, func(link *qt.QUrl) bool {
+		if s.appearance.LinkAction == copyReaderLink {
+			qt.QGuiApplication_Clipboard().SetText(link.ToString())
+			s.StatusBar().ShowMessage2("Link copied", 1500)
+			return true
+		}
+		return open(link)
+	})
 	s.view.OnAnchorClicked(s.enlargeImage)
 	reflow := qt.NewQTimer2(s.QObject)
 	reflow.SetSingleShot(true)
@@ -233,6 +240,14 @@ func (s *shell) listKeys() {
 			super(e)
 			return
 		}
+		if binding := s.articleShortcut(e); binding != "" {
+			// A direct key event can bypass paging. Disabled shortcuts must
+			// also stay out of Qt's title search.
+			if binding == "page-or-advance" && !e.IsAutoRepeat() {
+				s.pageOrAdvance()
+			}
+			return
+		}
 		switch s.paneKey(e) {
 		case qt.Key_Left:
 			if e.Modifiers() == qt.NoModifier && s.tree.IsVisible() {
@@ -247,20 +262,14 @@ func (s *shell) listKeys() {
 				super(e)
 			}
 		case qt.Key_Space:
-			// A direct key event can bypass the widget shortcut. Do not let
-			// QListWidget move its current index to a hidden row.
-			if e.Modifiers() == qt.NoModifier && !e.IsAutoRepeat() {
-				s.pageOrAdvance()
-			}
+			// Keep QListWidget from moving its current index to a hidden row.
+			return
 		case qt.Key_Return, qt.Key_Enter:
 			if len(s.bulk.selected) > 1 {
 				s.selectRow(s.list.CurrentRow())
 			} else {
 				s.openPreview()
 			}
-		case qt.Key_J, qt.Key_K, qt.Key_S, qt.Key_M, qt.Key_O, qt.Key_N:
-			// Disabled actions must not fall through to Qt's title search.
-			return
 		default:
 			// Qt navigates from the focused row, which can differ from the
 			// preview. Only fall back to the reader when a filter has hidden its row.

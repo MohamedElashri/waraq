@@ -42,7 +42,7 @@ func (s *shell) arrangeSmartFeeds() {
 }
 
 func (s *shell) configureSmartFeeds() *qt.QDialog {
-	d, layout, list := orderedListDialog(s.QWidget, "Configure Smart Feeds",
+	d, layout, list := orderedListDialog(s.settingsParent(), "Configure Smart Feeds",
 		"Choose which smart feeds to show. The All articles feed is always visible.", "Smart feeds")
 	fill := func(reset bool) {
 		list.Clear()

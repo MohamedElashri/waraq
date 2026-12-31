@@ -37,9 +37,6 @@ func (s *shell) accountMenu() {
 	s.accountSummary.SetEnabled(false)
 	account.AddAction(s.accountSummary)
 	account.AddSeparator()
-	history := qt.NewQAction5("Article History...", account.QObject)
-	history.OnTriggered(s.showHistorySettings)
-	account.AddAction(history)
 	s.subscriptionCommands(account)
 	account.AddAction(s.pendingButton.DefaultAction())
 	s.autoConnect = qt.NewQAction5("Reconnect on Startup", account.QObject)
@@ -59,7 +56,6 @@ func (s *shell) accountMenu() {
 			}
 		}
 	})
-	account.AddAction(s.autoConnect)
 	s.readOnLeave = qt.NewQAction5("Mark Read When Leaving an Article", account.QObject)
 	s.readOnLeave.SetCheckable(true)
 	s.readOnLeave.SetChecked(true)
@@ -69,12 +65,10 @@ func (s *shell) accountMenu() {
 			s.readingID = ""
 		}
 	})
-	account.AddAction(s.readOnLeave)
 	s.notify = qt.NewQAction5("Notify About New Articles", account.QObject)
 	s.notify.SetCheckable(true)
 	s.notify.SetEnabled(false)
 	s.notify.SetToolTip("Show a desktop notification with the unread arrival count")
-	account.AddAction(s.notify)
 	for _, b := range []*qt.QToolButton{s.syncButton, s.refresh, s.account} {
 		a := b.DefaultAction()
 		s.AddAction(a)

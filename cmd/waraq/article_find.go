@@ -49,8 +49,8 @@ func (s *shell) setupArticleFind(layout *qt.QVBoxLayout) {
 		line.AddWidget(b.QWidget)
 		return b
 	}
-	f.previous = button("Previous Match", "Previous match (Shift+F3)", "go-up", qt.QStyle__SP_ArrowUp, func() { s.findNext(true) })
-	f.next = button("Next Match", "Next match (F3)", "go-down", qt.QStyle__SP_ArrowDown, func() { s.findNext(false) })
+	f.previous = button("Previous Match", "Previous match", "go-up", qt.QStyle__SP_ArrowUp, func() { s.findNext(true) })
+	f.next = button("Next Match", "Next match", "go-down", qt.QStyle__SP_ArrowDown, func() { s.findNext(false) })
 	f.previous.SetArrowType(qt.UpArrow)
 	f.next.SetArrowType(qt.DownArrow)
 	button("Close Find", "Close find (Escape)", "window-close", qt.QStyle__SP_TitleBarCloseButton, s.closeArticleFind)
@@ -67,6 +67,11 @@ func (s *shell) setupArticleFind(layout *qt.QVBoxLayout) {
 	})
 	layout.AddWidget(f.bar)
 	f.bar.Hide()
+}
+
+func (s *shell) updateArticleFindShortcutTips() {
+	s.find.previous.SetToolTip("Previous match" + shortcutHint(s.findBackward))
+	s.find.next.SetToolTip("Next match" + shortcutHint(s.findForward))
 }
 
 func (s *shell) openArticleFind() {

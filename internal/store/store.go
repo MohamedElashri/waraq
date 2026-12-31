@@ -78,6 +78,8 @@ type View struct {
 	Timeline               Timeline     `json:"-"`
 	Workspace              Workspace    `json:"-"`
 	Scope, Search, Article string
+	UnreadOnly             bool
+	Collapsed              []string
 	FullHistoryHead        string `json:",omitempty"`
 	Scroll, ListScroll     int
 	ReaderView             bool

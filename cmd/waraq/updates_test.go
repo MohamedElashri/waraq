@@ -82,5 +82,9 @@ func checkUpdates(t *testing.T) {
 	if !strings.Contains(s.StatusBar().CurrentMessage(), "up to date") {
 		t.Fatal("no feedback for current version")
 	}
+	qt.QCoreApplication_ProcessEvents()
+	if !s.StatusBar().IsVisible() || s.status.IsVisible() {
+		t.Fatal("update result should be visible without the account label")
+	}
 	s.Close()
 }

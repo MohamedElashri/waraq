@@ -25,7 +25,10 @@ func (s *shell) fitStatus() {
 
 func (s *shell) updateFooter() {
 	bar := s.StatusBar()
-	bar.SetVisible(s.attention || !s.bulk.undo.IsHidden() || bar.CurrentMessage() != "")
+	// Qt can show normal widgets over a message when the bar starts hidden.
+	message := bar.CurrentMessage() != ""
+	s.status.SetVisible(!message)
+	bar.SetVisible(s.attention || !s.bulk.undo.IsHidden() || message)
 }
 
 func (s *shell) accountMenu() {

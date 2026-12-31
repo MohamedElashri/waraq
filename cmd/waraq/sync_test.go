@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	qt "github.com/mappu/miqt/qt6"
 
@@ -16,6 +17,7 @@ import (
 
 func checkSync(t *testing.T) {
 	checkSubscriptionRefresh(t)
+	checkReadingPreferences(t)
 	const prefix = "tag:google.com,2005:reader/item/000000000000000"
 	const first = prefix + "1"
 	const second = prefix + "2"
@@ -254,6 +256,40 @@ func checkSubscriptionRefresh(t *testing.T) {
 	}
 	if top := s.tree.ItemAt2(0, 0); top == nil || top.Text(0) != "Folder 8" {
 		t.Fatal("refresh moved the sidebar away from the visible folder")
+	}
+	s.Close()
+}
+
+func TestArrivalCount(t *testing.T) {
+	items := []article{{id: "seen", feedID: "feed/1", published: time.Unix(5, 0)}}
+	rows := []store.Article{
+		{ID: "seen", FeedID: "feed/1", Published: 5}, {ID: "new", FeedID: "feed/1", Published: 6},
+		{ID: "backfill", FeedID: "feed/1", Published: 2}, {ID: "already read", FeedID: "feed/1", Published: 6, Read: true},
+		{ID: "new feed", FeedID: "feed/2", Published: 7},
+	}
+	if arrivalCount(items, rows) != 1 || arrivalCount(nil, rows) != 0 {
+		t.Fatal("counted an old, read or previously cached article")
+	}
+}
+
+func checkReadingPreferences(t *testing.T) {
+	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	if s.notify.IsChecked() || !s.readOnOpen.IsChecked() {
+		t.Fatal("reading defaults changed")
+	}
+	s.readingPreferences(store.View{ManualRead: true, Notify: true}, true)
+	s.selectRow(0)
+	if s.current.read || s.currentVisit() == nil || !s.notify.IsChecked() {
+		t.Fatal("manual reading mode changed flags or lost history")
+	}
+	s.read.Click()
+	if !s.current.read {
+		t.Fatal("manual mark read unavailable")
+	}
+	s.readingPreferences(store.View{}, false)
+	if s.notify.IsChecked() || s.notify.IsEnabled() || !s.readOnOpen.IsChecked() {
+		t.Fatal("account preferences leaked")
 	}
 	s.Close()
 }

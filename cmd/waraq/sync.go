@@ -14,9 +14,10 @@ import (
 // Retain edits until the entire refresh finishes, even after FreshRSS has
 // acknowledged them and they have left the durable upload queue.
 type refresh struct {
-	edits  []store.Edit
-	saving bool
-	resume bool
+	edits    []store.Edit
+	saving   bool
+	resume   bool
+	announce bool
 }
 
 type flags struct{ read, starred bool }
@@ -114,7 +115,7 @@ func (s *shell) startSync(flagsOnly bool) {
 		return
 	}
 	// Include pending writes even if their retries complete before the pull.
-	r := &refresh{edits: slices.Clone(c.pending)}
+	r := &refresh{edits: slices.Clone(c.pending), announce: !flagsOnly && s.notify.IsChecked()}
 	c.failure = nil
 	c.syncing = r
 	c.syncFailure = nil
@@ -149,6 +150,9 @@ func (s *shell) finishSync(lib store.Library, err error) {
 	s.stopExpiredRequests(err)
 	if err == nil {
 		r.protect(lib.Articles)
+		if r.announce && !r.resume && s.notify.IsChecked() {
+			s.notifyArrivals(lib.Articles)
+		}
 		if !slices.Equal(c.subs, lib.Subscriptions) {
 			c.subs = lib.Subscriptions
 			s.refreshTree(c.subs)

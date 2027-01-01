@@ -47,6 +47,7 @@ type shell struct {
 	session                        *session
 	transport                      http.RoundTripper
 	tree                           *qt.QTreeWidget
+	subscribe                      *qt.QToolButton
 	search                         *qt.QLineEdit
 	searchOptions                  *qt.QMenu
 	searchIcon                     *qt.QAction

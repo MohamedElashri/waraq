@@ -75,6 +75,10 @@ Read and star changes are saved locally right away. Waraq waits one minute
 from each change before uploading it, even with **Sync Now**. Reverse it during that
 minute or open **Pending Changes** to cancel unsent edits, including automatic reads.
 
+Choose **+ > Subscribe to Feed...** near the left end of the top toolbar and enter
+the feed URL. Right-click a subscribed feed and choose **Unsubscribe...**
+to remove it. Both commands are also available in the **Account** menu.
+
 Waraq downloads all available articles in the background by default. Choose
 **Article History** at sign-in or under **Settings > Sync & Offline** to limit read history
 by article count or days. The setting applies to all accounts. Syncing or

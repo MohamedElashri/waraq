@@ -78,6 +78,11 @@ func (s *shell) toolbar(open func(*qt.QUrl) bool) {
 	defer iconSize.Delete()
 	bar.SetIconSize(iconSize)
 	bar.SetFloatable(false)
+	s.subscribe = s.actionTool("Subscribe to Feed...", "Add or manage feeds", s.symbol("list-add"), func() {
+		s.manageFeeds("", true)
+	})
+	s.subscribe.DefaultAction().SetEnabled(false)
+	s.subscribe.SetAccessibleName("Add or manage feeds")
 	back := s.actionTool("Back", "Back in reading history (Alt+Left)", s.icon("go-previous", qt.QStyle__SP_ArrowBack), func() { s.revisit(-1) })
 	forward := s.actionTool("Forward", "Forward in reading history (Alt+Right)", s.icon("go-next", qt.QStyle__SP_ArrowForward), func() { s.revisit(1) })
 	back.SetArrowType(qt.LeftArrow)
@@ -134,6 +139,7 @@ func (s *shell) toolbar(open func(*qt.QUrl) bool) {
 	menu.SetAccessibleName("Application menu")
 	s.shortcuts(menu, mode, open)
 	s.setupToolbar(bar, menu, []toolbarItem{
+		{"subscribe", "Subscribe to Feed", "connection", s.subscribe},
 		{"sync", "Sync Now", "connection", s.syncButton},
 		{"refresh", "Reconnect or Retry", "connection", s.refresh},
 		{"back", "Back", "history", back},

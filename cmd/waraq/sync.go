@@ -111,7 +111,7 @@ func (s *shell) syncNow() {
 
 func (s *shell) startSync(flagsOnly bool) {
 	c := s.session
-	if c == nil || c.editing || c.client == nil || c.ctx.Err() != nil || c.syncing != nil || errors.Is(c.failure, freshrss.ErrAuth) {
+	if c == nil || c.editing || !c.canLoadRemote() || c.ctx.Err() != nil || c.syncing != nil {
 		return
 	}
 	// Include pending writes even if their retries complete before the pull.
@@ -163,7 +163,7 @@ func (s *shell) finishSync(lib store.Library, err error) {
 			c.download.reconcile = true
 		}
 	}
-	if c.failure != nil {
+	if c.failure != nil && c.canLoadRemote() {
 		s.refresh.DefaultAction().SetEnabled(true)
 		return
 	}

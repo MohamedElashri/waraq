@@ -26,6 +26,7 @@ func TestReader(t *testing.T) {
 
 	checkArticles(t)
 	checkArticleCursor(t)
+	checkReaderWordSelection(t)
 	checkArticleHeader(t)
 	checkArticleMedia(t)
 	checkArticleExport(t)

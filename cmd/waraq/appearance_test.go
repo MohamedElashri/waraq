@@ -114,7 +114,26 @@ func checkAppearance(t *testing.T) {
 	s.applyAppearance(defaultAppearance())
 	preview.Delete()
 	checkThemePresets(t, s)
+	checkLegacyThemes(t, s)
 	s.Close()
+}
+
+func checkLegacyThemes(t *testing.T, s *shell) {
+	t.Helper()
+	defer s.applyAppearance(defaultAppearance())
+	for _, choice := range []struct{ old, current string }{
+		{"Porcelain", "Paper"},
+		{"Parchment", "Linen"},
+		{"Deep Sea", "Deep Teal"},
+		{"Espresso", "Cocoa"},
+	} {
+		a := defaultAppearance()
+		a.Theme, a.AccentColor = choice.old, "amber"
+		s.applyAppearance(a)
+		if s.appearance.Theme != choice.current || s.appearance.AccentColor != "amber" {
+			t.Errorf("restored %q as %q with accent %q", choice.old, s.appearance.Theme, s.appearance.AccentColor)
+		}
+	}
 }
 
 func checkThemePresets(t *testing.T, s *shell) {
@@ -129,6 +148,7 @@ func checkThemePresets(t *testing.T, s *shell) {
 		{qt.QPalette__WindowText, qt.QPalette__Window},
 		{qt.QPalette__ButtonText, qt.QPalette__Button},
 		{qt.QPalette__Link, qt.QPalette__Base},
+		{qt.QPalette__Link, qt.QPalette__Window},
 		{qt.QPalette__HighlightedText, qt.QPalette__Highlight},
 		{qt.QPalette__ToolTipText, qt.QPalette__ToolTipBase},
 	}

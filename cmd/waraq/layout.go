@@ -54,6 +54,12 @@ func (s *shell) fitWorkspace() {
 	s.Resize(width, height)
 }
 
+func (s *shell) setWorkspaceMinimumWidth() {
+	// Leave room for compact navigation and Search. The full splitter
+	// minimum would prevent the window from reaching its compact layout.
+	s.SetMinimumWidth(max(320, 13*s.FontMetrics().Height()))
+}
+
 func (s *shell) layoutCommands() {
 	menu := qt.NewQMenu4("Layout", s.QWidget)
 	s.layoutMenu = menu
@@ -158,7 +164,9 @@ func (s *shell) setPaneVisibility(library, timeline bool) {
 }
 
 func (s *shell) updateCompactLayout(width int) {
-	if width < max(680, min(800, 42*s.FontMetrics().Height())) {
+	expandedWidth := s.libraryPane.MinimumWidth() + s.listPane.MinimumWidth() +
+		s.readerWidget.MinimumWidth() + 2*s.splitter.HandleWidth()
+	if width < max(expandedWidth, 680, min(800, 42*s.FontMetrics().Height())) {
 		if s.compactPage != compactOff {
 			return
 		}

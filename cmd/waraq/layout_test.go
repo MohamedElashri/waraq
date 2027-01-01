@@ -13,6 +13,7 @@ import (
 func checkWorkspace(t *testing.T) {
 	t.Helper()
 	checkWindowFit(t)
+	checkWindowControls(t)
 	checkPaneReflow(t)
 	events := qt.QCoreApplication_ProcessEvents
 	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
@@ -212,6 +213,67 @@ func checkWorkspace(t *testing.T) {
 		t.Fatalf("reset columns got %v, want %v", restored.splitter.Sizes(), defaults)
 	}
 	restored.Close()
+}
+
+func checkWindowControls(t *testing.T) {
+	t.Helper()
+	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	defer s.applyAppearance(defaultAppearance())
+	s.Show()
+	events := qt.QCoreApplication_ProcessEvents
+	events()
+
+	bar := s.tools.bar
+	doubleClick := func(x, y int, button qt.MouseButton) {
+		point := qt.NewQPointF3(float64(x), float64(y))
+		defer point.Delete()
+		event := qt.NewQMouseEvent(qt.QEvent__MouseButtonDblClick, point, button, button, qt.NoModifier)
+		defer event.Delete()
+		qt.QCoreApplication_SendEvent(bar.QObject, event.QEvent)
+		events()
+	}
+	blank := func() int {
+		for x := bar.Width() / 2; x < bar.Width()-8; x++ {
+			if bar.ChildAt(x, bar.Height()/2) == nil {
+				return x
+			}
+		}
+		t.Fatal("toolbar has no blank area for a double-click")
+		return 0
+	}
+	width, height := s.Width(), s.Height()
+	doubleClick(s.search.X()+s.search.Width()/2, bar.Height()/2, qt.LeftButton)
+	doubleClick(blank(), bar.Height()/2, qt.RightButton)
+	if s.IsMaximized() {
+		t.Fatal("toolbar double-click outside the blank left-button area maximized the window")
+	}
+	doubleClick(blank(), bar.Height()/2, qt.LeftButton)
+	if !s.IsMaximized() {
+		t.Fatal("double-clicking blank toolbar space did not maximize")
+	}
+	doubleClick(blank(), bar.Height()/2, qt.LeftButton)
+	if s.IsMaximized() || s.Width() != width || s.Height() != height {
+		t.Fatalf("toolbar did not restore the window to %dx%d (got %dx%d)", width, height, s.Width(), s.Height())
+	}
+
+	a := s.appearance
+	a.InterfaceSize = interfaceSizeMax
+	s.applyAppearance(a)
+	for _, layout := range workspaceLayouts {
+		s.layouts[layout.key].Trigger()
+		s.Resize(500, 350)
+		events()
+		if s.Width() != 500 || s.compactPage == compactOff {
+			t.Fatalf("%s clamped a 500px resize to %dpx with larger interface text", layout.key, s.Width())
+		}
+		s.Resize(width, height)
+		events()
+		if s.compactPage != compactOff || s.workspace.Layout != layout.key {
+			t.Fatalf("widening the window did not restore %s", layout.key)
+		}
+	}
+	s.Close()
 }
 
 func checkWindowFit(t *testing.T) {

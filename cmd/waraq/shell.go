@@ -138,6 +138,7 @@ func (f filter) isSubscription() bool {
 func newShell(items []article, open func(*qt.QUrl) bool) *shell {
 	s := &shell{QMainWindow: qt.NewQMainWindow2(), splitter: qt.NewQSplitter2(), day: time.Now(), openLink: open, items: items, appearance: defaultAppearance(), timeline: defaultTimeline()}
 	s.SetWindowTitle("Waraq")
+	s.setWorkspaceMinimumWidth()
 	s.Resize(1200, 780)
 	s.SetCentralWidget(s.splitter.QWidget)
 	s.splitter.SetChildrenCollapsible(false)
@@ -182,6 +183,7 @@ func newShell(items []article, open func(*qt.QUrl) bool) *shell {
 		if e.Type() == qt.QEvent__FontChange {
 			s.sizeTimeline()
 			s.sizeLibrary()
+			s.setWorkspaceMinimumWidth()
 			s.counts()
 			s.resizeRows()
 			s.heading.SetFont(s.Font())

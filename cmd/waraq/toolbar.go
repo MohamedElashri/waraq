@@ -114,6 +114,9 @@ func (s *shell) setupToolbar(bar *qt.QToolBar, menu *qt.QToolButton, items []too
 	}
 	space := qt.NewQWidget2()
 	space.SetSizePolicy2(qt.QSizePolicy__Expanding, qt.QSizePolicy__Preferred)
+	for _, spacer := range []*qt.QWidget{t.timelineGap, t.readerGap, space} {
+		spacer.SetAttribute(qt.WA_TransparentForMouseEvents)
+	}
 	s.share.SetIcon(s.symbol("document-share"))
 	share := tool("Share", "Share article", s.share.Icon())
 	share.SetDefaultAction(s.share.MenuAction())
@@ -134,6 +137,18 @@ func (s *shell) setupToolbar(bar *qt.QToolBar, menu *qt.QToolButton, items []too
 	bar.OnCustomContextMenuRequested(func(pos *qt.QPoint) {
 		context.Popup(bar.MapToGlobalWithQPoint(pos))
 	})
+	bar.OnMouseDoubleClickEvent(func(super func(*qt.QMouseEvent), e *qt.QMouseEvent) {
+		if e.Button() != qt.LeftButton || s.IsFullScreen() || bar.ChildAt(e.X(), e.Y()) != nil {
+			super(e)
+			return
+		}
+		e.Accept()
+		if s.IsMaximized() {
+			s.ShowNormal()
+		} else {
+			s.ShowMaximized()
+		}
+	})
 	s.applyToolbar(t.defaults, false)
 	s.readerWidget.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
 		super(e)
@@ -149,8 +164,10 @@ func (s *shell) setupToolbar(bar *qt.QToolBar, menu *qt.QToolButton, items []too
 	})
 	s.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
 		super(e)
-		s.updateCompactLayout(s.Width())
-		s.fitToolbar()
+		if e.Size().Width() != e.OldSize().Width() {
+			s.updateCompactLayout(s.Width())
+			timer.Start(0)
+		}
 	})
 }
 

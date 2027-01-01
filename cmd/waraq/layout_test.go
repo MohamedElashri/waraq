@@ -199,17 +199,17 @@ func checkWindowFit(t *testing.T) {
 	s := newShell(nil, func(*qt.QUrl) bool { return false })
 	defer s.Delete()
 	screen := s.Screen().AvailableSize()
-	fitWindow(s.QWidget, s.Width(), s.Height())
+	s.fitWorkspace()
 	s.showLibrary(store.Library{})
 	s.signIn.demo.Click()
 	qt.QCoreApplication_ProcessEvents()
 	if s.Width() > screen.Width() || s.Height() > screen.Height() {
-		t.Fatal("first launch exceeded the available desktop")
+		t.Fatalf("first launch at %dx%d exceeded the %dx%d desktop", s.Width(), s.Height(), screen.Width(), screen.Height())
 	}
 	s.Resize(640, 420)
 	qt.QCoreApplication_ProcessEvents()
 	if s.Width() > 640 || !s.tools.menu.IsVisible() || !s.search.IsVisible() {
-		t.Fatal("narrow window must fit the toolbar and all three panes")
+		t.Fatal("narrow window must fit the timeline toolbar")
 	}
 	s.Resize(1200, 780)
 	s.showSettings()

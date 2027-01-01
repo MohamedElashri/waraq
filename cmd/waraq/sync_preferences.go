@@ -46,23 +46,39 @@ func (s *shell) applySyncPreferences(minutes, minimum int) {
 }
 
 func (s *shell) updateSyncTimer() {
-	if s.session == nil || s.session.client == nil {
-		s.syncTimer.Stop()
-		return
-	}
 	minutes := s.syncMinutes
 	if minutes <= 0 {
 		minutes = defaultSyncMinutes
 	}
-	interval := int((time.Duration(minutes) * time.Minute).Milliseconds())
+	duration := time.Duration(minutes) * time.Minute
+	wakeInterval := duration
+	if s.syncMinutes == manualSync {
+		wakeInterval = 0
+	}
+	now := time.Now()
+	s.wake.configure(s.session, wakeInterval, now)
+	if s.session == nil || s.session.client == nil {
+		s.syncTimer.Stop()
+		return
+	}
+	interval := int(duration.Milliseconds())
 	if !s.syncTimer.IsActive() || s.syncTimer.Interval() != interval {
 		s.syncTimer.Start(interval)
+		s.wake.schedule(now)
 	}
 }
 
 // Keep application update checks independent of the FreshRSS refresh choice.
 func (s *shell) periodicRefresh() {
-	if s.syncMinutes != manualSync {
+	s.periodicRefreshAt(time.Now())
+}
+
+func (s *shell) periodicRefreshAt(now time.Time) {
+	if s.syncMinutes != manualSync && !now.Before(s.wake.timerNotBefore) {
+		s.wake.timerNotBefore = time.Time{}
+		if c := s.session; c != nil && c.canLoadRemote() {
+			s.wake.schedule(now)
+		}
 		s.syncNow()
 	}
 	s.checkUpdates(false)

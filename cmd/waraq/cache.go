@@ -44,6 +44,10 @@ func (s *shell) showLibrary(lib store.Library) {
 		return
 	}
 	s.connected(&session{initial: lib})
+	if s.requestedSubscription != "" && !s.autoConnect.IsChecked() {
+		s.showLogin()
+		return
+	}
 	s.reconnectSaved()
 }
 
@@ -62,6 +66,9 @@ func (s *shell) currentView() store.View {
 	}
 	if s.session != nil {
 		v.FullHistoryHead = s.session.fullHead
+		v.LastSync = s.session.lastSync
+		v.AutoReaderFeeds = s.session.autoReaderFeeds
+		v.MutedFeeds = s.session.mutedFeeds
 		v.AutoConnect = s.autoConnect.IsChecked()
 		v.ManualRead = !s.readOnLeave.IsChecked()
 		v.Notify = s.notify.IsChecked()

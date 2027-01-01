@@ -26,12 +26,15 @@ type Header struct {
 type InlineImage func(src string) (id, width, height int)
 
 func RenderArticle(src string, header Header, image InlineImage) (string, error) {
+	return renderArticle(src, header, markup{image: image})
+}
+
+func renderArticle(src string, header Header, m markup) (string, error) {
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
 		return "", err
 	}
 	var out strings.Builder
-	m := markup{image: image}
 	first := leadingContent(doc)
 	feed, title := header.Feed, header.Title
 	website := websiteURL(header.WebsiteURL, header.ArticleURL)
@@ -40,13 +43,14 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 		author = ""
 	}
 	showAuthor := author != "" && !header.HideArticleDetails
-	if feed != "" || showAuthor {
-		if feed == "" || !showAuthor {
-			// Leave room for a late publisher icon even without a byline.
-			out.WriteString(`<p class="publisher">`)
-		} else {
-			out.WriteString(`<p class="source">`)
-		}
+	showDate := header.Date != "" && !header.HideArticleDetails
+	showSource := m.embedPNG != nil && !m.cache && header.ArticleURL != ""
+	hasHeader := feed != "" || title != "" || showAuthor || showDate || showSource || headingText(first) != ""
+	if hasHeader {
+		out.WriteString(`<div class="article-header">`)
+	}
+	if feed != "" {
+		out.WriteString(`<p class="publisher">`)
 		if size := header.IconSize; size > 0 {
 			side := "right"
 			if IsRTL(feed) {
@@ -54,7 +58,7 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 			}
 			fmt.Fprintf(&out, `<img src="%s" width="%d" height="%d" align="%s" alt="">`, HeaderIcon, size, size, side)
 		}
-		if feed != "" && title != "" && headingText(first) == feed && headingText(nextContent(first.NextSibling)) == title {
+		if title != "" && headingText(first) == feed && headingText(nextContent(first.NextSibling)) == title {
 			linkHeading(first, website)
 			for child := range first.ChildNodes() {
 				m.writeNode(&out, child, "")
@@ -65,13 +69,7 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 		} else {
 			out.WriteString(headerLabel(m.displayText(feed), website))
 		}
-		if showAuthor {
-			if feed != "" {
-				out.WriteString("<br>")
-			}
-			out.WriteString(`<span class="byline">By ` + html.EscapeString(author) + "</span>")
-		}
-		out.WriteString("</p><hr>")
+		out.WriteString("</p>")
 	}
 	if heading := headingText(first); heading != "" && (heading == title || title == "") {
 		linkHeading(first, header.ArticleURL)
@@ -80,17 +78,31 @@ func RenderArticle(src string, header Header, image InlineImage) (string, error)
 	} else if title != "" {
 		out.WriteString("<h1>" + headerLabel(m.displayText(title), header.ArticleURL) + "</h1>")
 	}
-	if date := header.Date; date != "" {
-		if !header.HideArticleDetails {
-			align := ""
-			if IsRTL(title) {
-				align = ` align="right"`
-			}
-			out.WriteString(`<p class="published"` + align + ">" + html.EscapeString(date) + "</p>")
+	if showAuthor || showDate {
+		align := ""
+		if IsRTL(title) {
+			align = ` align="right"`
 		}
-		if author != "" {
-			removeRepeatedByline(leadingContent(doc), author, date)
+		out.WriteString(`<p class="published"` + align + ">")
+		if showAuthor {
+			out.WriteString("By " + html.EscapeString(m.displayText(author)))
 		}
+		if showAuthor && showDate {
+			out.WriteString(", ")
+		}
+		if showDate {
+			out.WriteString(html.EscapeString(header.Date))
+		}
+		out.WriteString("</p>")
+	}
+	if showSource {
+		out.WriteString(`<p class="original-url" dir="ltr">` + headerLabel(header.ArticleURL, header.ArticleURL) + "</p>")
+	}
+	if hasHeader {
+		out.WriteString("</div>")
+	}
+	if author != "" && header.Date != "" {
+		removeRepeatedByline(leadingContent(doc), author, header.Date)
 	}
 	switch header.BodyAlignment {
 	case "left", "right", "center", "justify":
@@ -192,9 +204,10 @@ func headingText(n *html.Node) string {
 }
 
 type markup struct {
-	image InlineImage
-	cache bool
-	dir   string
+	image    InlineImage
+	cache    bool
+	dir      string
+	embedPNG func(string) exportImage
 }
 
 func (m markup) writeNode(out *strings.Builder, n *html.Node, link string) {
@@ -203,7 +216,7 @@ func (m markup) writeNode(out *strings.Builder, n *html.Node, link string) {
 		return
 	}
 	if n.Type == html.ElementNode {
-		if n.Namespace != "" || (m.cache && recommendations(n)) {
+		if n.Namespace != "" || (m.cache && m.embedPNG == nil && recommendations(n)) {
 			return
 		}
 		tag := n.Data
@@ -217,8 +230,21 @@ func (m markup) writeNode(out *strings.Builder, n *html.Node, link string) {
 			if alt == "" {
 				alt = "Image unavailable"
 			}
-			// Source URLs are data for the image policy, never Qt resources.
-			if m.cache {
+			if m.embedPNG != nil {
+				if image := m.embedPNG(attr(n, "src")); len(image.data) > 0 {
+					if !m.cache && n.Parent != nil {
+						switch n.Parent.Data {
+						case "article", "body", "div", "figure", "picture", "section":
+							// Qt otherwise lays out a bare image on the preceding text line.
+							out.WriteString("<p>")
+							defer out.WriteString("</p>")
+						}
+					}
+					writeEmbeddedImage(out, image, alt)
+					return
+				}
+			} else if m.cache {
+				// Source URLs are data for the image policy, never Qt resources.
 				if src := attr(n, "src"); WebLink(src) {
 					fmt.Fprintf(out, `<img src="%s" alt="%s">`, html.EscapeString(src), html.EscapeString(alt))
 					return
@@ -242,7 +268,7 @@ func (m markup) writeNode(out *strings.Builder, n *html.Node, link string) {
 			out.WriteString("<" + n.Data + ">")
 			return
 		case "a":
-			if href := attr(n, "href"); link == "" && WebLink(href) {
+			if href := attr(n, "href"); link == "" && WebLink(href) && (m.embedPNG == nil || exportLink(href)) {
 				link = "<a href=\"" + html.EscapeString(href) + "\""
 				if m.cache && dir != "" {
 					link += " dir=\"" + dir + "\""

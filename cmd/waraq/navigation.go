@@ -31,14 +31,11 @@ func (s *shell) goToScope(key string) {
 
 func (s *shell) showScope() {
 	s.focusAction.SetChecked(false)
+	s.showCompactPage(compactTimeline)
 	s.update(false)
 	s.filterFeeds()
 	s.tree.ScrollToItem(s.filters[s.active].node)
-	if s.list.IsVisible() {
-		s.list.SetFocus()
-	} else {
-		s.search.SetFocus()
-	}
+	s.focusTimeline()
 }
 
 // Walk the sidebar in display order, including collapsed folders. A feed

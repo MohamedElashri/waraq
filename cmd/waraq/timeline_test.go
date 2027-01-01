@@ -78,11 +78,12 @@ func checkTimelineOptions(t *testing.T) {
 	bar.SetValue(174)
 	initial := s.rowHeight()
 	scroll := s.list.VerticalScrollBar()
-	scroll.SetValue(initial + 12)
+	anchor := s.list.Item(1)
+	scroll.SetValue(scroll.Value() + s.timelineArticleTop(anchor) + 12)
 	events()
 	timelineAction(t, s, "Row Density", "Compact").Trigger()
 	events()
-	if s.rowHeight() >= initial || s.list.VisualItemRect(s.list.Item(1)).Top() != -12 || s.list.VisualItemRect(s.list.Item(1)).Height() != s.rowHeight() {
+	if s.rowHeight() >= initial || s.timelineArticleTop(anchor) != -12 || s.list.VisualItemRect(anchor).Bottom()-s.timelineArticleTop(anchor)+1 != s.rowHeight() {
 		t.Fatal("compact rows lost scroll anchor or kept old heights")
 	}
 	timelineAction(t, s, "Excerpt Lines", "None").Trigger()
@@ -160,6 +161,8 @@ func checkFeedIcons(t *testing.T) {
 			writeResponse(t, w, "Auth=fixture")
 		case "/api/greader.php/reader/api/0/token":
 			writeResponse(t, w, "fixture")
+		case "/api/greader.php/reader/api/0/tag/list":
+			writeResponse(t, w, `{"tags":[]}`)
 		case "/f.php":
 			requests.Add(1)
 			w.Header().Set("Content-Type", "image/png")

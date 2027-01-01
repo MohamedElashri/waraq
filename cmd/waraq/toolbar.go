@@ -26,12 +26,14 @@ type toolbarControls struct {
 	bar                         *qt.QToolBar
 	menu, options               *qt.QToolButton
 	library, share              *qt.QAction
+	compactNav                  *qt.QToolButton
+	compactNavSlot              *qt.QAction
 	connect, offline, configure *qt.QAction
-	header, host                *qt.QWidget
-	headerAction                *qt.QAction
-	listLayout                  *qt.QVBoxLayout
-	hostLayout                  *qt.QHBoxLayout
-	aligned                     bool
+	header                      *qt.QWidget
+	search, menuSlot            *qt.QAction
+	timelineGap, readerGap      *qt.QWidget
+	timelineStart, readerStart  *qt.QAction
+	aligned, paneAligned        bool
 	slots                       map[string]toolbarSlot
 	defaults                    []toolbarChoice
 	originalWidth               int
@@ -49,12 +51,12 @@ func (s *shell) setupToolbar(bar *qt.QToolBar, menu *qt.QToolButton, items []too
 		defer p.Delete()
 		palette := bar.Palette()
 		defer runtime.KeepAlive(palette)
-		if t.headerAction.IsVisible() {
-			p.FillRect2(0, 0, bar.Width(), bar.Height(), palette.Base())
-			p.FillRect2(s.libraryPane.X(), 0, s.libraryPane.Width(), bar.Height(), palette.Window())
-		} else {
-			// A single background avoids splitting a button across two colors.
-			p.FillRect2(0, 0, bar.Width(), bar.Height(), palette.Window())
+		p.FillRect2(0, 0, bar.Width(), bar.Height(), palette.Window())
+		if t.paneAligned {
+			timeline := s.listPane.Palette()
+			defer runtime.KeepAlive(timeline)
+			p.FillRect2(s.listPane.X(), 0, s.listPane.Width(), bar.Height(), timeline.Base())
+			p.FillRect2(s.readerWidget.X(), 0, s.readerWidget.Width(), bar.Height(), palette.Base())
 		}
 		p.End()
 	})
@@ -67,14 +69,25 @@ func (s *shell) setupToolbar(bar *qt.QToolBar, menu *qt.QToolButton, items []too
 		toggle.SetToolButtonStyle(qt.ToolButtonIconOnly)
 	}
 	t.library = bar.AddWidget(toggle.QWidget)
+	t.compactNav = tool("Feeds", "Show feeds", s.showLibraryAction.Icon())
+	t.compactNav.OnClicked(func() {
+		if s.compactPage == compactTimeline {
+			s.showCompactPage(compactLibrary)
+		} else {
+			s.focusAction.SetChecked(false)
+			s.showCompactPage(compactTimeline)
+		}
+	})
+	t.compactNavSlot = bar.AddWidget(t.compactNav.QWidget)
 	t.connect = bar.AddWidget(s.account.QWidget)
 	offline := qt.NewQLabel3("Offline")
 	offline.SetMargin(s.FontMetrics().Height() / 4)
 	t.offline = bar.AddWidget(offline.QWidget)
-	t.host = qt.NewQWidget2()
-	t.hostLayout = qt.NewQHBoxLayout(t.host)
-	t.hostLayout.SetSpacing(0)
-	t.headerAction = bar.AddWidget(t.host)
+	t.timelineGap, t.readerGap = qt.NewQWidget2(), qt.NewQWidget2()
+	t.timelineGap.SetFixedWidth(0)
+	t.readerGap.SetFixedWidth(0)
+	t.timelineStart = bar.AddWidget(t.timelineGap)
+	t.readerStart = bar.AddWidget(t.readerGap)
 	timer := qt.NewQTimer2(s.QObject)
 	timer.SetSingleShot(true)
 	timer.OnTimeout(s.fitToolbar)
@@ -112,8 +125,8 @@ func (s *shell) setupToolbar(bar *qt.QToolBar, menu *qt.QToolButton, items []too
 	s.pictures.slot = bar.AddWidget(s.pictures.button.QWidget)
 	s.pictures.slot.SetVisible(false)
 	bar.AddWidget(space)
-	bar.AddWidget(s.search.QWidget)
-	bar.AddWidget(menu.QWidget)
+	t.search = bar.AddWidget(s.search.QWidget)
+	t.menuSlot = bar.AddWidget(menu.QWidget)
 	context := qt.NewQMenu(bar.QWidget)
 	context.AddMenu(s.layoutMenu)
 	context.AddAction(t.configure)
@@ -131,10 +144,12 @@ func (s *shell) setupToolbar(bar *qt.QToolBar, menu *qt.QToolButton, items []too
 	s.splitter.OnSplitterMoved(func(_, _ int) { s.fitToolbar() })
 	s.OnShowEvent(func(super func(*qt.QShowEvent), e *qt.QShowEvent) {
 		super(e)
+		s.updateCompactLayout(s.Width())
 		s.fitToolbar()
 	})
 	s.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
 		super(e)
+		s.updateCompactLayout(s.Width())
 		s.fitToolbar()
 	})
 }
@@ -173,6 +188,8 @@ func (s *shell) applyToolbar(choices []toolbarChoice, compact bool) {
 	w.CompactToolbar = compact
 	w.ToolbarMigrated = true
 	t.aligned = slices.Equal(choices, t.defaults)
+	t.timelineStart.SetVisible(t.aligned)
+	t.readerStart.SetVisible(t.aligned)
 	var previous *qt.QWidget
 	for _, choice := range choices {
 		w.ToolbarOrder = append(w.ToolbarOrder, choice.id)
@@ -180,8 +197,14 @@ func (s *shell) applyToolbar(choices []toolbarChoice, compact bool) {
 			w.HiddenTools = append(w.HiddenTools, choice.id)
 		}
 		slot := t.slots[choice.id]
-		if choice.id == "unread" {
-			t.bar.InsertAction(t.share, t.headerAction)
+		if t.aligned {
+			switch choice.id {
+			case "previous":
+				t.bar.InsertAction(t.share, t.timelineStart)
+				t.bar.InsertAction(t.share, t.search)
+			case "read":
+				t.bar.InsertAction(t.share, t.readerStart)
+			}
 		}
 		t.bar.InsertAction(t.share, slot.separator)
 		t.bar.InsertAction(t.share, slot.widget)
@@ -189,6 +212,9 @@ func (s *shell) applyToolbar(choices []toolbarChoice, compact bool) {
 			qt.QWidget_SetTabOrder(previous, slot.button.QWidget)
 		}
 		previous = slot.button.QWidget
+	}
+	if !t.aligned {
+		t.bar.InsertAction(t.menuSlot, t.search)
 	}
 	s.paneTabOrder()
 	s.fitToolbar()
@@ -227,9 +253,29 @@ func (s *shell) fitToolbar() {
 	compact := w.CompactToolbar
 	unit := s.FontMetrics().Height()
 	wide := s.Width() >= 67*unit
+	page := s.compactPage
+	t.compactNavSlot.SetVisible(page != compactOff)
+	t.search.SetVisible(page == compactOff || page == compactTimeline)
+	if page == compactTimeline {
+		t.compactNav.SetText("Feeds")
+		t.compactNav.SetToolTip("Show feeds")
+		t.compactNav.SetArrowType(qt.NoArrow)
+	} else if page != compactOff {
+		t.compactNav.SetText("Back to Articles")
+		t.compactNav.SetToolTip("Back to Articles (Esc)")
+		arrow := qt.LeftArrow
+		if t.bar.IsRightToLeft() {
+			arrow = qt.RightArrow
+		}
+		t.compactNav.SetArrowType(arrow)
+	}
+	t.compactNav.SetAccessibleName(t.compactNav.Text())
+	t.paneAligned = false
+	t.timelineGap.SetFixedWidth(0)
+	t.readerGap.SetFixedWidth(0)
 	t.bar.Update()
-	t.share.SetVisible(t.aligned)
-	t.library.SetVisible(t.aligned && !s.focusAction.IsChecked())
+	t.share.SetVisible(t.aligned && (page == compactOff || page == compactReader))
+	t.library.SetVisible(t.aligned && page == compactOff && !s.focusAction.IsChecked())
 	if s.session == nil && t.aligned {
 		s.account.SetToolButtonStyle(qt.ToolButtonTextOnly)
 		s.account.DefaultAction().SetIconText("Connect")
@@ -237,23 +283,24 @@ func (s *shell) fitToolbar() {
 		s.account.SetToolButtonStyle(qt.ToolButtonTextBesideIcon)
 		s.account.DefaultAction().SetIconText(s.account.DefaultAction().Text())
 	}
-	t.connect.SetVisible(s.session == nil)
-	t.offline.SetVisible(s.session != nil && s.session.client == nil)
-	focus := s.FocusWidget()
-	if focus != nil && t.header.IsAncestorOf(focus) {
-		defer func() {
-			if focus.IsVisible() {
-				focus.SetFocus()
-			}
-		}()
-	}
-	t.headerAction.SetVisible(false)
+	t.connect.SetVisible(s.session == nil && page != compactReader)
+	t.offline.SetVisible(s.session != nil && s.session.client == nil && page != compactReader)
 	previous := ""
 	var shown []toolbarSlot
 	for _, id := range w.ToolbarOrder {
 		slot := t.slots[id]
 		b := slot.button
 		visible := !slices.Contains(w.HiddenTools, id)
+		if t.aligned && page != compactOff {
+			switch slot.group {
+			case "article", "mode", "size", "history":
+				visible = visible && page == compactReader
+			case "connection":
+				visible = visible && page != compactReader
+			case "navigation":
+				visible = visible && page != compactLibrary
+			}
+		}
 		if id == "refresh" && t.aligned && s.session != nil && s.session.client != nil && s.session.failure == nil && !s.session.historyFailed() {
 			visible = false
 		}
@@ -288,7 +335,11 @@ func (s *shell) fitToolbar() {
 	}
 	fits := func() bool {
 		t.bar.Layout().Invalidate()
-		return t.bar.SizeHint().Width()-s.search.SizeHint().Width()+s.search.MinimumWidth() <= s.Width()
+		width := t.bar.SizeHint().Width()
+		if t.search.IsVisible() {
+			width -= s.search.SizeHint().Width() - s.search.MinimumWidth()
+		}
+		return width <= s.Width()
 	}
 	image := s.pictures.button
 	image.SetToolButtonStyle(qt.ToolButtonTextBesideIcon)
@@ -296,10 +347,9 @@ func (s *shell) fitToolbar() {
 		image.SetToolButtonStyle(qt.ToolButtonIconOnly)
 	}
 	if fits() {
-		s.alignHeading()
+		s.alignToolbar(fits)
 		return
 	}
-	t.placeHeader(false)
 	t.share.SetVisible(false)
 	if fits() {
 		return
@@ -324,40 +374,28 @@ func (s *shell) fitToolbar() {
 	}
 }
 
-// The same heading and filters live above the list when there isn't room
-// between toolbar groups, or a custom order puts the actions elsewhere.
-func (t *toolbarControls) placeHeader(inBar bool) {
-	t.headerAction.SetVisible(inBar)
-	if t.host.IsAncestorOf(t.header) == inBar {
-		return
-	}
-	if inBar {
-		t.hostLayout.AddWidget(t.header)
-	} else {
-		t.listLayout.InsertWidget(0, t.header)
-	}
-	t.header.Show()
-}
-
-func (s *shell) alignHeading() {
+// Let each group start over its pane when all the native controls fit.
+func (s *shell) alignToolbar(fits func() bool) {
 	t := &s.tools
-	if !t.aligned || s.workspace.Layout != columns || !s.libraryPane.IsVisible() || !s.IsVisible() {
-		t.placeHeader(false)
+	if !t.aligned || s.compactPage != compactOff || s.workspace.Layout != columns || !s.libraryPane.IsVisible() || t.bar.IsRightToLeft() {
 		return
 	}
-	// Measure the native actions before reserving space. Leave room for
-	// the search field and menu even if the reader is very narrow.
 	layout := t.bar.Layout()
-	layout.Activate()
-	start := t.bar.ActionGeometry(t.slots["unread"].widget).X()
-	margin := s.listPane.X() - start
-	width := s.readerWidget.X() - start - layout.Spacing()
-	available := s.Width() - t.bar.SizeHint().Width() + s.search.SizeHint().Width() - s.search.MinimumWidth()
-	if margin < 0 || s.listPane.Width() <= s.listPane.MinimumWidth() || width-margin < s.headerWidth() || width+layout.Spacing() > available {
-		t.placeHeader(false)
-		return
+	inset := s.FontMetrics().Height() / 2
+	align := func(gap *qt.QWidget, first *qt.QAction, x int) bool {
+		layout.Invalidate()
+		layout.Activate()
+		geometry := t.bar.ActionGeometry(first)
+		if geometry.IsEmpty() || geometry.X() > x+inset {
+			return false
+		}
+		gap.SetFixedWidth(x + inset - geometry.X())
+		return fits()
 	}
-	t.host.SetFixedWidth(width)
-	t.hostLayout.SetContentsMargins(margin, 0, 0, 0)
-	t.placeHeader(true)
+	t.paneAligned = align(t.timelineGap, t.search, s.listPane.X()) &&
+		align(t.readerGap, t.slots["read"].widget, s.readerWidget.X())
+	if !t.paneAligned {
+		t.timelineGap.SetFixedWidth(0)
+		t.readerGap.SetFixedWidth(0)
+	}
 }

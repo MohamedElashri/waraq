@@ -14,6 +14,15 @@ const (
 	mirrored = "mirrored"
 )
 
+type compactPage int
+
+const (
+	compactOff compactPage = iota
+	compactTimeline
+	compactLibrary
+	compactReader
+)
+
 var workspaceLayouts = []struct{ key, label string }{
 	{columns, "Three columns"},
 	{stacked, "Article below timeline"},
@@ -28,9 +37,21 @@ func columnSizes() []int {
 
 // Size new windows in logical pixels, leaving room for window decorations.
 func fitWindow(window *qt.QWidget, width, height int) {
+	width, height = fittedWindowSize(window, width, height)
+	window.Resize(width, height)
+}
+
+func fittedWindowSize(window *qt.QWidget, width, height int) (int, int) {
 	available := window.Screen().AvailableSize()
 	unit := window.FontMetrics().LineSpacing()
-	window.Resize(min(width, available.Width()-2*unit), min(height, available.Height()-4*unit))
+	return min(width, available.Width()-2*unit), min(height, available.Height()-4*unit)
+}
+
+func (s *shell) fitWorkspace() {
+	width, height := fittedWindowSize(s.QWidget, s.Width(), s.Height())
+	// Drop the extra pane minimums before asking Qt to fit a small screen.
+	s.updateCompactLayout(width)
+	s.Resize(width, height)
 }
 
 func (s *shell) layoutCommands() {
@@ -70,6 +91,9 @@ func (s *shell) layoutCommands() {
 }
 
 func (s *shell) savePanes() {
+	if s.compactPage != compactOff {
+		return
+	}
 	w := &s.workspace
 	w.Splitters[w.Layout] = s.splitter.SaveState()
 	if w.Layout == stacked {
@@ -96,21 +120,80 @@ func (s *shell) restoreWorkspace(v store.View) {
 func (s *shell) paneTabOrder() {
 	qt.QWidget_SetTabOrder(s.tree.QWidget, s.search.QWidget)
 	qt.QWidget_SetTabOrder(s.search.QWidget, s.list.QWidget)
-	qt.QWidget_SetTabOrder(s.list.QWidget, s.view.QWidget)
+	qt.QWidget_SetTabOrder(s.list.QWidget, s.media.button.QWidget)
+	qt.QWidget_SetTabOrder(s.media.button.QWidget, s.view.QWidget)
 }
 
 // F9 and F11 can change line wrapping. Measure the laid-out document on
 // both sides of the resize, since Qt estimates the range for long stories.
 func (s *shell) showPanes(library, timeline bool) {
 	pos := s.scrollPosition()
-	s.libraryPane.SetVisible(library)
-	s.listPane.SetVisible(timeline)
+	s.setPaneVisibility(library, timeline)
 	s.splitter.Refresh()
 	if s.workspace.Layout == stacked {
 		s.stack.Refresh()
 	}
 	s.fitToolbar()
 	s.scrollToPosition(pos)
+}
+
+func (s *shell) setPaneVisibility(library, timeline bool) {
+	reader := true
+	if s.compactPage != compactOff {
+		library = s.compactPage == compactLibrary
+		timeline = s.compactPage == compactTimeline
+		reader = s.compactPage == compactReader
+	}
+	s.libraryPane.SetVisible(library)
+	s.listPane.SetVisible(timeline)
+	s.readerWidget.SetVisible(reader)
+}
+
+func (s *shell) updateCompactLayout(width int) {
+	if width < max(680, min(800, 42*s.FontMetrics().Height())) {
+		if s.compactPage != compactOff {
+			return
+		}
+		s.savePanes()
+		s.compactPage = compactTimeline
+		if s.current != nil && (s.focusAction.IsChecked() || s.view.HasFocus() || s.find.bar.IsVisible()) {
+			s.compactPage = compactReader
+		} else if s.tree.HasFocus() {
+			s.compactPage = compactLibrary
+		}
+		s.showPanes(false, false)
+	} else if s.compactPage != compactOff {
+		s.compactPage = compactOff
+		s.arrangePanes(s.workspace.Layout)
+	}
+}
+
+func (s *shell) showCompactPage(page compactPage) {
+	if s.compactPage == compactOff || s.compactPage == page || page == compactReader && s.current == nil {
+		return
+	}
+	s.compactPage = page
+	s.showPanes(false, false)
+	switch page {
+	case compactLibrary:
+		s.tree.SetFocus()
+	case compactTimeline:
+		s.focusTimeline()
+	case compactReader:
+		s.view.SetFocus()
+	}
+}
+
+func (s *shell) focusTimeline() {
+	if s.list.IsVisible() {
+		s.list.SetFocus()
+	} else if s.current != nil && s.view.IsVisible() {
+		s.view.SetFocus()
+	} else if s.emptyAction.IsVisible() {
+		s.emptyAction.SetFocus()
+	} else if s.search.IsVisible() {
+		s.search.SetFocus()
+	}
 }
 
 // Move the same three panes so layout switches never reload articles, issue
@@ -159,9 +242,7 @@ func (s *shell) arrangePanes(name string) {
 			s.splitter.InsertWidget(0, s.libraryPane)
 		}
 	}
-	s.readerWidget.Show()
-	s.listPane.SetVisible(!s.focusAction.IsChecked())
-	s.libraryPane.SetVisible(s.showLibraryAction.IsChecked() && !s.focusAction.IsChecked())
+	s.setPaneVisibility(s.showLibraryAction.IsChecked() && !s.focusAction.IsChecked(), !s.focusAction.IsChecked())
 	switch name {
 	case stacked:
 		restore(s.splitter, name, qt.Horizontal, []int{201, 995})
@@ -188,7 +269,7 @@ func (s *shell) arrangePanes(name string) {
 // In the mirrored layout the library is to the right of the timeline.
 func (s *shell) paneKey(event *qt.QKeyEvent) qt.Key {
 	key := qt.Key(event.Key())
-	if s.workspace.Layout == mirrored {
+	if s.workspace.Layout == mirrored && s.compactPage == compactOff {
 		switch key {
 		case qt.Key_Left:
 			return qt.Key_Right

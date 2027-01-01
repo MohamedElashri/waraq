@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"waraq/internal/freshrss"
+	"waraq/internal/opml"
 )
 
 func (v *View) restoreLayout(data []byte, noAccount bool) error {
@@ -85,8 +86,12 @@ func updateLibrary(ctx context.Context, tx *sql.Tx, id int64, subs []freshrss.Su
 		return err
 	}
 	for _, sub := range subs {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO feeds(account,id,title,folder,icon_url,website_url) VALUES(?,?,?,?,?,?)",
-			id, sub.ID, sub.Title, sub.Folder, sub.IconURL, sub.WebsiteURL); err != nil {
+		feedURL := sub.FeedURL
+		if opml.URLKey(feedURL) == "" {
+			feedURL = ""
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO feeds(account,id,title,folder,icon_url,website_url,feed_url) VALUES(?,?,?,?,?,?,?)",
+			id, sub.ID, sub.Title, sub.Folder, sub.IconURL, sub.WebsiteURL, feedURL); err != nil {
 			return err
 		}
 	}
@@ -111,11 +116,11 @@ func insertArticles(ctx context.Context, tx *sql.Tx, id int64, items []Article, 
 	for _, e := range protected {
 		keep[key{e.ID, e.Flag}] = true
 	}
-	query := `INSERT INTO articles(account,id,feed_id,feed,title,author,html,body,url,published,is_read,starred)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account,id) DO `
+	query := `INSERT INTO articles(account,id,feed_id,feed,title,author,html,body,url,published,is_read,starred,enclosures)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account,id) DO `
 	if refresh {
 		query += `UPDATE SET feed_id=excluded.feed_id,feed=excluded.feed,title=excluded.title,author=excluded.author,
-			html=excluded.html,body=excluded.body,url=excluded.url,published=excluded.published,
+			html=excluded.html,body=excluded.body,url=excluded.url,published=excluded.published,enclosures=excluded.enclosures,
 			reader_html=CASE WHEN articles.url=excluded.url THEN reader_html ELSE '' END,
 			reader_text=CASE WHEN articles.url=excluded.url THEN reader_text ELSE '' END,
 			reader_scroll=CASE WHEN articles.url=excluded.url THEN reader_scroll ELSE 0 END,
@@ -132,7 +137,7 @@ func insertArticles(ctx context.Context, tx *sql.Tx, id int64, items []Article, 
 		return err
 	}
 	for _, a := range items {
-		args := []any{id, a.ID, a.FeedID, a.Feed, a.Title, a.Author, a.HTML, a.Text, a.URL, a.Published, a.Read, a.Starred}
+		args := []any{id, a.ID, a.FeedID, a.Feed, a.Title, a.Author, a.HTML, a.Text, a.URL, a.Published, a.Read, a.Starred, a.Enclosures}
 		if refresh {
 			args = append(args, a.MissingFlags || keep[key{a.ID, freshrss.Read}], freshrss.Read,
 				a.MissingFlags || keep[key{a.ID, freshrss.Starred}], freshrss.Starred)
@@ -158,23 +163,26 @@ func (s *DB) load(ctx context.Context, id int64) (lib Library, err error) {
 		return lib, err
 	}
 	defer rollback(tx, &err)
-	var view, layout []byte
-	if err = tx.QueryRowContext(ctx, "SELECT endpoint,username,view,(SELECT layout FROM settings) FROM accounts WHERE id=?", id).Scan(&lib.Endpoint, &lib.User, &view, &layout); err != nil {
+	var view, layout, labels []byte
+	if err = tx.QueryRowContext(ctx, "SELECT endpoint,username,view,(SELECT layout FROM settings),article_labels FROM accounts WHERE id=?", id).Scan(&lib.Endpoint, &lib.User, &view, &layout, &labels); err != nil {
 		return lib, err
 	}
 	if err = json.Unmarshal(view, &lib.View); err != nil {
 		return lib, err
 	}
+	if err = json.Unmarshal(labels, &lib.Labels); err != nil {
+		return lib, err
+	}
 	if err = lib.View.restoreLayout(layout, false); err != nil {
 		return lib, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id,title,folder,icon_url,website_url FROM feeds WHERE account=? ORDER BY rowid", id)
+	rows, err := tx.QueryContext(ctx, "SELECT id,title,folder,icon_url,website_url,feed_url FROM feeds WHERE account=? ORDER BY rowid", id)
 	if err != nil {
 		return lib, err
 	}
 	for rows.Next() {
 		var sub freshrss.Subscription
-		if err = rows.Scan(&sub.ID, &sub.Title, &sub.Folder, &sub.IconURL, &sub.WebsiteURL); err != nil {
+		if err = rows.Scan(&sub.ID, &sub.Title, &sub.Folder, &sub.IconURL, &sub.WebsiteURL, &sub.FeedURL); err != nil {
 			return lib, err
 		}
 		lib.Subscriptions = append(lib.Subscriptions, sub)
@@ -182,7 +190,7 @@ func (s *DB) load(ctx context.Context, id int64) (lib Library, err error) {
 	if err = rows.Err(); err != nil {
 		return lib, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT id,feed_id,feed,title,author,html,body,url,published,is_read,starred,reader_html,reader_text,
+	rows, err = tx.QueryContext(ctx, `SELECT id,feed_id,feed,title,author,html,body,url,published,is_read,starred,reader_html,reader_text,enclosures,
 		feed_scroll,feed_max,reader_scroll,reader_max,read_later
 		FROM articles WHERE account=? ORDER BY published DESC,id DESC`, id)
 	if err != nil {
@@ -191,7 +199,7 @@ func (s *DB) load(ctx context.Context, id int64) (lib Library, err error) {
 	for rows.Next() {
 		var a Article
 		if err = rows.Scan(&a.ID, &a.FeedID, &a.Feed, &a.Title, &a.Author, &a.HTML, &a.Text, &a.URL,
-			&a.Published, &a.Read, &a.Starred, &a.ReaderHTML, &a.ReaderText,
+			&a.Published, &a.Read, &a.Starred, &a.ReaderHTML, &a.ReaderText, &a.Enclosures,
 			&a.Positions.Feed.Scroll, &a.Positions.Feed.Max, &a.Positions.Reader.Scroll, &a.Positions.Reader.Max, &a.Later); err != nil {
 			return lib, err
 		}

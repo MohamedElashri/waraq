@@ -45,11 +45,17 @@ func main() {
 		fmt.Println("Waraq", version)
 		return
 	}
-	qt.NewQApplication(os.Args)
+	args, subscription, err := subscriptionArgs(os.Args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	qt.NewQApplication(args)
 	configureDesktop()
 	qt.QCoreApplication_SetApplicationVersion(version)
 	window := newShell(nil, qt.QDesktopServices_OpenUrl)
-	fitWindow(window.QWidget, window.Width(), window.Height())
+	window.requestedSubscription = subscription
+	window.fitWorkspace()
 	window.signIn.OnRejected(func() {
 		if !window.IsVisible() {
 			qt.QCoreApplication_Quit()
@@ -67,7 +73,9 @@ func main() {
 			window.showLibrary(lib)
 		})
 	}()
+	stopWake := window.watchWakeRefresh()
 	qt.QApplication_Exec()
+	stopWake()
 	if window.db != nil {
 		if window.session != nil {
 			if err := window.db.Trim(context.Background(), window.session.account); err != nil {

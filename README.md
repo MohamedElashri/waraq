@@ -69,15 +69,25 @@ font and size, accent color, and workspace layout. Reading controls article
 typography, alignment, details, and link behavior. You can also prefer saved
 Reader View text when it is available. Use **Sync & Offline** to choose a
 refresh interval and notification threshold per account, and **Shortcuts**
-to edit key bindings or restore the defaults.
+to edit key bindings or restore the defaults. On desktops that report wake
+events, Waraq catches up after sleep when an automatic refresh was due.
 
 Read and star changes are saved locally right away. Waraq waits one minute
 from each change before uploading it, even with **Sync Now**. Reverse it during that
 minute or open **Pending Changes** to cancel unsent edits, including automatic reads.
 
-Choose **+ > Subscribe to Feed...** near the left end of the top toolbar and enter
-the feed URL. Right-click a subscribed feed and choose **Unsubscribe...**
-to remove it. Both commands are also available in the **Account** menu.
+Choose **+ > Subscribe to Feed...** near the left end of the top toolbar. Enter
+the feed URL, or paste a public HTTPS website and choose **Preview** to find its
+advertised feeds. From a terminal, `waraq --subscribe https://example.org/feed.xml`
+opens the same dialog with the URL filled in. Right-click a subscribed feed and
+choose **Unsubscribe...** to remove it. Both commands are also available in the
+**Account** menu, along with
+the connection status and last successful sync.
+
+The timeline groups articles by publication day. In a narrow window, use
+**Feeds** to choose a source and **Back to Articles** to return from an article
+to the same place in the timeline. **Timeline > Show Article Thumbnails** uses
+images already saved on this device.
 
 Waraq downloads all available articles in the background by default. Choose
 **Article History** at sign-in or under **Settings > Sync & Offline** to limit read history
@@ -98,10 +108,29 @@ partially read articles. Both lists are local to this device.
 | Show keyboard shortcuts | **F1** |
 
 Select articles and choose **Prepare for Offline Reading** to download text
-from their publishers without loading images.
+from their publishers without loading images. Right-click a feed and enable
+**Download Full Text Automatically** to prepare new articles from that feed
+after a sync.
 
-Use **Account > Manage Feeds** to subscribe, rename, move or unsubscribe.
-These changes apply to FreshRSS immediately.
+Use **Article > Save Article as HTML** or **Save Article as PDF** to save the
+article you're viewing with its cached images. Click an image to enlarge it
+and use the arrow keys to browse other loaded images in the article. Audio
+and video links supplied by a feed appear under
+**Media** and open in your browser when selected. **Settings > Sync & Offline >
+Cache Storage** shows local cache sizes and can compact the database.
+
+Drag a feed onto a folder in the library or use **Move to Folder** in its
+context menu. Right-click a folder and choose **Add Feed to This Folder** to
+prefill the destination. Use **Mute Notifications** in a feed's context menu
+to silence its desktop alerts. Use **Account > Manage Feeds** to subscribe,
+rename or unsubscribe.
+The feed details include its RSS URL and publisher website when available.
+Use **Import OPML** or **Export OPML** in **Account** to transfer a feed list
+with folders. Import shows a preview before adding feeds to FreshRSS.
+
+Use **Article > Labels** to apply or remove FreshRSS labels. The **Selection**
+menu can label multiple articles at once. Browse labeled articles in the
+library's **Labels** section.
 
 Find your version under **Menu > About Waraq**. Waraq checks GitHub daily
 while signed in. You can also use **Menu > Check for Updates**.

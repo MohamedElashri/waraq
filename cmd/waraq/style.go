@@ -131,8 +131,8 @@ func rowFont(font *qt.QFont, percent int) *qt.QFont {
 }
 
 func rowHeadline(font *qt.QFont) *qt.QFont {
-	face := rowFont(font, 106)
-	face.SetWeight(max(font.Weight(), qt.QFont__ExtraBold))
+	face := rowFont(font, 110)
+	face.SetWeight(max(font.Weight(), qt.QFont__DemiBold))
 	return face
 }
 
@@ -140,7 +140,51 @@ func rowCaption(font *qt.QFont) *qt.QFont {
 	return rowFont(font, 92)
 }
 
+// Let the selected row keep normal text over a tint of the palette's
+// highlight. Use the native selection pair if that tint cannot keep contrast.
+func selectionSurface(palette *qt.QPalette, group qt.QPalette__ColorGroup, background qt.QPalette__ColorRole) *qt.QColor {
+	defer runtime.KeepAlive(palette)
+	base := palette.Color(group, background)
+	inkRole := qt.QPalette__Text
+	if background == qt.QPalette__Window {
+		inkRole = qt.QPalette__WindowText
+	}
+	ink := palette.Color(group, inkRole)
+	accent := palette.Color(qt.QPalette__Active, qt.QPalette__Highlight)
+	strength := 20
+	if group != qt.QPalette__Active {
+		strength = 12
+	}
+	mix := func(b, a int) int { return ((100-strength)*b + strength*a) / 100 }
+	r, g, b := mix(base.Red(), accent.Red()), mix(base.Green(), accent.Green()), mix(base.Blue(), accent.Blue())
+	bg, fg := luminance(r, g, b), luminance(ink.Red(), ink.Green(), ink.Blue())
+	if (max(bg, fg) + 0.05) < 4.5*(min(bg, fg)+0.05) {
+		return qt.NewQColor10(palette.Color(group, qt.QPalette__Highlight))
+	}
+	return qt.NewQColor3(r, g, b)
+}
+
+func selectionInk(palette *qt.QPalette, group qt.QPalette__ColorGroup, text qt.QPalette__ColorRole, surface *qt.QColor) *qt.QColor {
+	if surface.Rgba() == palette.Color(group, qt.QPalette__Highlight).Rgba() {
+		return palette.Color(group, qt.QPalette__HighlightedText)
+	}
+	return palette.Color(group, text)
+}
+
+func paintRowSelection(p *qt.QPainter, rect *qt.QRect, surface *qt.QColor, line int) {
+	brush := qt.NewQBrush3(surface)
+	defer brush.Delete()
+	p.Save()
+	defer p.Restore()
+	p.SetRenderHint(qt.QPainter__Antialiasing)
+	p.SetPenWithStyle(qt.NoPen)
+	p.SetBrush(brush)
+	radius := float64(line) / 4
+	p.DrawRoundedRect3(rect, radius, radius)
+}
+
 func (s *shell) styleRows() {
+	s.setupTimelineThumbnails()
 	delegate := qt.NewQStyledItemDelegate2(s.list.QObject)
 	s.list.SetItemDelegate(delegate.QAbstractItemDelegate)
 	delegate.OnPaint(func(_ func(*qt.QPainter, *qt.QStyleOptionViewItem, *qt.QModelIndex), p *qt.QPainter, opt *qt.QStyleOptionViewItem, index *qt.QModelIndex) {
@@ -170,22 +214,33 @@ func (s *shell) styleRows() {
 		} else if state&qt.QStyle__State_Active == 0 || !s.list.HasFocus() {
 			group = qt.QPalette__Inactive
 		}
-		role, background := qt.QPalette__Text, qt.QPalette__Base
 		selected := state&qt.QStyle__State_Selected != 0
-		if selected {
-			role, background = qt.QPalette__HighlightedText, qt.QPalette__Highlight
-		}
 		palette := opt.Palette()
 		defer runtime.KeepAlive(palette) // Color returns a reference into the palette.
-		// Some styles reuse the active highlight even in an unfocused list.
-		if selected && group == qt.QPalette__Inactive &&
-			palette.Color(group, background).Rgba() == palette.Color(qt.QPalette__Active, background).Rgba() {
-			role, background = qt.QPalette__WindowText, qt.QPalette__Midlight
+		primary, background := palette.Color(group, qt.QPalette__Text), palette.Color(group, qt.QPalette__Base)
+		if s.timelineHasHeading(row) {
+			height := s.timelineHeadingHeight()
+			headingFont := qt.NewQFont5(font)
+			defer headingFont.Delete()
+			headingFont.SetWeight(max(font.Weight(), qt.QFont__DemiBold))
+			ink := secondaryText(primary, background)
+			defer ink.Delete()
+			p.SetPen(ink)
+			p.SetFont(headingFont)
+			label := timelineSectionLabel(a.published, s.day)
+			width := r.Width() - line*3/2
+			p.DrawText7(r.X()+line*3/4, r.Y(), width, height, rowTextFlags(label), p.FontMetrics().ElidedText(label, qt.ElideRight, width))
+			p.SetFont(titleFont)
+			r.Adjust(0, height, 0, 0)
 		}
-		primary := palette.Color(group, role)
+		if selected {
+			background = selectionSurface(palette, group, qt.QPalette__Base)
+			defer background.Delete()
+			primary = selectionInk(palette, group, qt.QPalette__Text, background)
+		}
 		secondary := primary
 		if group != qt.QPalette__Disabled {
-			secondary = secondaryText(primary, palette.Color(group, background))
+			secondary = secondaryText(primary, background)
 			defer secondary.Delete()
 		}
 
@@ -193,25 +248,27 @@ func (s *shell) styleRows() {
 		// identifies the keyboard cursor even within a multi-selection.
 		p.Save()
 		p.SetRenderHint(qt.QPainter__Antialiasing)
-		radius := float64(line) / 3
-		if selected || state&qt.QStyle__State_MouseOver != 0 && group != qt.QPalette__Disabled {
+		radius := float64(line) / 4
+		if selected {
+			paintRowSelection(p, r.Adjusted(0, gap, 0, -gap), background, line)
+		} else if state&qt.QStyle__State_MouseOver != 0 && group != qt.QPalette__Disabled {
 			p.SetPenWithStyle(qt.NoPen)
-			if selected {
-				p.SetBrush(palette.Brush(group, background))
-			} else {
-				p.SetBrush(palette.Brush(group, qt.QPalette__Highlight))
-				p.SetOpacity(0.1)
-			}
+			p.SetBrush(palette.Brush(group, qt.QPalette__Highlight))
+			p.SetOpacity(0.08)
 			p.DrawRoundedRect3(r.Adjusted(0, gap, 0, -gap), radius, radius)
 		}
 		if state&qt.QStyle__State_HasFocus != 0 {
 			p.SetOpacity(1)
-			p.SetPen(primary)
+			outline := palette.Color(group, qt.QPalette__Highlight)
+			if outline.Rgba() == background.Rgba() {
+				outline = primary
+			}
+			p.SetPen(outline)
 			p.SetBrushWithStyle(qt.NoBrush)
 			p.DrawRoundedRect3(r.Adjusted(2, gap+2, -2, -gap-2), radius, radius)
 		}
 		p.Restore()
-		x, y := r.X()+line, r.Y()+pad
+		x, y := r.X()+line*3/4, r.Y()+pad
 		title, source := rowText(a.name), rowText(a.feed)
 		var preview string
 		if s.timeline.Excerpts > 0 {
@@ -228,33 +285,19 @@ func (s *shell) styleRows() {
 			// Leave room above the headline for the inset focus ring.
 			y = r.Y() + max(gap+2+line/5, pad-(lines-1)*extra/2)
 		}
-		if !a.read {
-			p.Save()
-			p.SetRenderHint(qt.QPainter__Antialiasing)
-			p.SetPenWithStyle(qt.NoPen)
-			p.SetBrush(palette.Brush(group, qt.QPalette__Highlight))
-			if role == qt.QPalette__HighlightedText {
-				p.SetBrush(palette.Brush(group, role))
-			}
-			dot := max(4, line/2)
-			p.DrawEllipse2(x-(line+dot)/2, y+(line-dot)/2, dot, dot)
-			p.Restore()
-		}
-		id := a.feedID
-		if id == "" {
-			id = a.feed
-		}
-		if icon := s.feedIcons[id]; icon != nil {
-			size := min(s.list.FontMetrics().Height()*3, r.Width()/7, r.Height()-2*pad)
-			p.Save()
-			if a.read && !selected {
-				p.SetOpacity(0.65)
-			}
-			icon.Paint2(p, x, r.Y()+(r.Height()-size)/2, size, size)
-			p.Restore()
-			x += size + line/2
-		}
 		width := r.Width() - (x - r.X()) - line*3/4
+		size := min(3*line, r.Height()-line)
+		if size >= 2*line && width-size >= 9*line {
+			if thumbnail := s.timelineThumbnail(a); thumbnail != nil {
+				target := qt.NewQRect4(x+width-size, r.Y()+(r.Height()-size)/2, size, size)
+				defer target.Delete()
+				p.Save()
+				p.SetRenderHint(qt.QPainter__SmoothPixmapTransform)
+				p.DrawImage6(target, thumbnail)
+				p.Restore()
+				width -= size + line/2
+			}
+		}
 		draw := func(text string, left, top, w, flags int) {
 			if w <= 0 {
 				return
@@ -266,9 +309,9 @@ func (s *shell) styleRows() {
 			// instead of cutting vowel marks at the desktop font's line box.
 			p.DrawText7(left, top-line, w, 3*line, flags, p.FontMetrics().ElidedText(text, qt.ElideRight, w))
 		}
-		when := a.published.Local().Format("2 Jan")
-		if sameDay(a.published, s.day) {
-			when = a.published.Local().Format("15:04")
+		var when string
+		if hasPublicationDate(a.published) {
+			when = a.published.In(s.day.Location()).Format("15:04")
 		}
 		if pos, _ := s.progress(a); pos.Max > 0 {
 			when = fmt.Sprintf("%d%%  %s", min(99, max(1, pos.Scroll*100/pos.Max)), when)
@@ -276,21 +319,62 @@ func (s *shell) styleRows() {
 		if a.starred {
 			when = "\u2605 " + when
 		}
+		when = strings.TrimSpace(when)
 		meta := rowCaption(font)
 		defer meta.Delete()
-		meta.SetWeight(max(meta.Weight(), qt.QFont__DemiBold))
 		p.SetPen(secondary)
 		p.SetFont(meta)
-		stamp := min(width, p.FontMetrics().HorizontalAdvance(when)+2)
-		metaY, sourceWidth := y+(1+s.timeline.Excerpts)*pitch, width-stamp-line/2
-		if s.workspace.Layout == stacked {
-			metaY, sourceWidth = y, min(10*line, width/4)
+		wideRow := s.workspace.Layout == stacked
+		metaWidth := width
+		if wideRow {
+			metaWidth = min(14*line, width/3)
 		}
-		draw(when, x+width-stamp, metaY, stamp, rowTextFlags(when))
-		draw(source, x, metaY, sourceWidth, rowTextFlags(source))
-		if s.workspace.Layout == stacked {
-			x += sourceWidth + line/2
-			width -= sourceWidth + stamp + line
+		metaX := x
+		id := a.feedID
+		if id == "" {
+			id = a.feed
+		}
+		if icon := s.feedIcons[id]; icon != nil {
+			size := max(1, line*3/4)
+			icon.Paint2(p, metaX, y+(line-size)/2, size, size)
+			metaX += size + line/4
+		}
+		metaWidthLeft := x + metaWidth - metaX
+		if source != "" {
+			var separator string
+			if when != "" {
+				separator = "  \u00b7  "
+			}
+			fm := p.FontMetrics()
+			sourceWidth := min(fm.HorizontalAdvance(source)+1, metaWidthLeft-fm.HorizontalAdvance(separator+when)-1)
+			if sourceWidth > line/2 {
+				draw(source, metaX, y, sourceWidth, rowTextFlags(source))
+				metaX += sourceWidth
+				metaWidthLeft -= sourceWidth
+				when = separator + when
+			}
+		}
+		draw(when, metaX, y, metaWidthLeft, rowTextFlags(when))
+		if !wideRow {
+			y += pitch
+		}
+		if !a.read {
+			p.Save()
+			p.SetRenderHint(qt.QPainter__Antialiasing)
+			p.SetPenWithStyle(qt.NoPen)
+			brush := palette.Brush(group, qt.QPalette__Highlight)
+			if palette.Color(group, qt.QPalette__Highlight).Rgba() == background.Rgba() {
+				brush = qt.NewQBrush3(primary)
+				defer brush.Delete()
+			}
+			p.SetBrush(brush)
+			dot := max(3, line/4)
+			p.DrawEllipse2(x-line/2, y+(line-dot)/2, dot, dot)
+			p.Restore()
+		}
+		if wideRow {
+			x += metaWidth + line/2
+			width -= metaWidth + line/2
 		}
 		// Keep the same line metrics and preserve the theme's selection contrast.
 		if a.read {
@@ -313,7 +397,6 @@ func (s *shell) styleRows() {
 		}
 		drawLines(title)
 		if remaining > 0 {
-			meta.SetWeight(font.Weight())
 			p.SetFont(meta)
 			p.SetPen(secondary)
 			drawLines(preview)

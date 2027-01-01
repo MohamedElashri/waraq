@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	qt "github.com/mappu/miqt/qt6"
 
@@ -65,6 +64,7 @@ func (s *shell) stopPreparation() {
 }
 
 func (s *shell) startPreparation(targets []offlineTarget) {
+	s.stopAutomaticReader()
 	c := s.session
 	ctx, cancel := context.WithCancel(c.ctx)
 	progress := qt.NewQProgressDialog5("Downloading article text...", "Stop", 0, len(targets), s.QWidget)
@@ -78,6 +78,7 @@ func (s *shell) startPreparation(targets []offlineTarget) {
 			s.stopPreparation()
 			s.update(true)
 			s.StatusBar().ShowMessage2(fmt.Sprintf("Stopped. Articles saved: %d.", b.saved), 4000)
+			s.runAutomaticReader()
 		}
 	})
 	s.prepareNext(ctx, b)
@@ -97,6 +98,7 @@ func (s *shell) prepareNext(ctx context.Context, b *offlineBatch) {
 		s.stopPreparation()
 		s.update(true)
 		s.StatusBar().ShowMessage2(fmt.Sprintf("Offline articles saved: %d of %d.", b.saved, b.done), 5000)
+		s.runAutomaticReader()
 		return
 	}
 	b.progress.SetValue(b.done)
@@ -106,16 +108,8 @@ func (s *shell) prepareNext(ctx context.Context, b *offlineBatch) {
 		return extractPage(ctx, db, account, target.id, target.url, fetch)
 	}, func(content reader.Content, err error) {
 		b.done++
-		if err == nil {
-			for i := range s.items {
-				a := &s.items[i]
-				if a.id == target.id && a.original == target.url {
-					a.readerHTML, a.readerText = content.HTML, strings.ToLower(content.Text)
-					s.index.query = ""
-					b.saved++
-					break
-				}
-			}
+		if err == nil && s.applyOfflineText(target.id, target.url, content) {
+			b.saved++
 		}
 		s.prepareNext(ctx, b)
 	})

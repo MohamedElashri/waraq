@@ -36,6 +36,7 @@ func (s *shell) readerPane(open func(*qt.QUrl) bool) {
 			reflow.Start(80)
 		}
 	})
+	s.setupArticleMedia(layout, open)
 	layout.AddWidget(s.view.QWidget)
 	s.setupArticleFind(layout)
 }
@@ -194,6 +195,10 @@ func (s *shell) pageOrAdvance() {
 	if s.current == nil {
 		return
 	}
+	if s.compactPage == compactTimeline {
+		s.openPreview()
+		return
+	}
 	bar := s.view.VerticalScrollBar()
 	if bar.Value() < bar.Maximum() {
 		bar.SetValue(bar.Value() + max(1, bar.PageStep()-s.view.FontMetrics().Height()))
@@ -214,22 +219,25 @@ func (s *shell) pageOrAdvance() {
 func (s *shell) listKeys() {
 	s.tree.OnKeyPressEvent(func(super func(*qt.QKeyEvent), e *qt.QKeyEvent) {
 		item := s.tree.CurrentItem()
+		if s.compactPage == compactLibrary && e.Modifiers() == qt.NoModifier && item != nil &&
+			item.Flags()&qt.ItemIsSelectable != 0 && (qt.Key(e.Key()) == qt.Key_Return || qt.Key(e.Key()) == qt.Key_Enter) {
+			s.showCompactPage(compactTimeline)
+			return
+		}
 		// Let Left collapse an expanded folder and Right expand a closed one
 		// before moving across to the timeline.
 		if e.Modifiers() == qt.NoModifier && s.paneKey(e) == qt.Key_Right && item != nil &&
 			(item.ChildCount() == 0 || item.IsExpanded() == (s.workspace.Layout != mirrored)) {
-			if s.list.IsVisible() {
-				s.list.SetFocus()
-			} else {
-				s.search.SetFocus()
-			}
+			s.showCompactPage(compactTimeline)
+			s.focusTimeline()
 			return
 		}
 		super(e)
 	})
 	s.view.OnKeyPressEvent(func(super func(*qt.QKeyEvent), e *qt.QKeyEvent) {
-		if e.Modifiers() == qt.NoModifier && s.paneKey(e) == qt.Key_Left && s.list.IsVisible() && s.view.HorizontalScrollBar().Maximum() == 0 {
-			s.list.SetFocus()
+		if e.Modifiers() == qt.NoModifier && s.paneKey(e) == qt.Key_Left && (s.list.IsVisible() || s.compactPage == compactReader) && s.view.HorizontalScrollBar().Maximum() == 0 {
+			s.showCompactPage(compactTimeline)
+			s.focusTimeline()
 			return
 		}
 		super(e)
@@ -256,13 +264,15 @@ func (s *shell) listKeys() {
 		}
 		switch s.paneKey(e) {
 		case qt.Key_Left:
-			if e.Modifiers() == qt.NoModifier && s.tree.IsVisible() {
+			if e.Modifiers() == qt.NoModifier && (s.tree.IsVisible() || s.compactPage == compactTimeline) {
+				s.showCompactPage(compactLibrary)
 				s.tree.SetFocus()
 			} else {
 				super(e)
 			}
 		case qt.Key_Right:
 			if e.Modifiers() == qt.NoModifier && s.current != nil {
+				s.showCompactPage(compactReader)
 				s.view.SetFocus()
 			} else {
 				super(e)
@@ -273,6 +283,7 @@ func (s *shell) listKeys() {
 		case qt.Key_Return, qt.Key_Enter:
 			if len(s.bulk.selected) > 1 {
 				s.selectRow(s.list.CurrentRow())
+				s.showCompactPage(compactReader)
 			} else {
 				s.openPreview()
 			}

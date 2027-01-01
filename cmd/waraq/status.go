@@ -1,15 +1,49 @@
 package main
 
-import qt "github.com/mappu/miqt/qt6"
+import (
+	"time"
+
+	qt "github.com/mappu/miqt/qt6"
+)
 
 // Keep routine counts in Account. The footer is reserved for work in
 // progress, recoverable problems, pending writes and recent explicit edits.
 func (s *shell) setStatus(text string, attention bool) {
 	s.accountSummary.SetText(text)
 	s.status.SetText(text)
+	s.updateConnectionDetails()
 	s.fitStatus()
 	s.attention = attention
 	s.updateFooter()
+}
+
+func (s *shell) updateConnectionDetails() {
+	details := s.status.Text()
+	if s.session != nil {
+		details += "\n" + s.lastSuccessfulSync()
+	}
+	s.syncButton.DefaultAction().SetToolTip("Sync FreshRSS (F5)\n" + details)
+	s.syncButton.SetAccessibleDescription(details)
+	s.refresh.SetAccessibleDescription(details)
+	if s.tools.offline != nil {
+		indicator := s.tools.bar.WidgetForAction(s.tools.offline)
+		indicator.SetToolTip(details)
+		indicator.SetAccessibleDescription(details)
+	}
+}
+
+func (s *shell) lastSuccessfulSync() string {
+	if c := s.session; c != nil && c.lastSync > 0 {
+		return "Last successful sync " + time.Unix(c.lastSync, 0).Local().Format("2 Jan 2006 at 15:04")
+	}
+	return "No successful sync recorded"
+}
+
+func (s *shell) cachedReading() string {
+	if len(s.items) == 0 {
+		return "No articles cached yet."
+	}
+	return "Cached articles are available."
 }
 
 // QStatusBar needs an explicit height for a wrapped label beside Undo.
@@ -36,6 +70,13 @@ func (s *shell) accountMenu() {
 	s.accountSummary = qt.NewQAction5(s.status.Text(), account.QObject)
 	s.accountSummary.SetEnabled(false)
 	account.AddAction(s.accountSummary)
+	lastSync := qt.NewQAction5("", account.QObject)
+	lastSync.SetEnabled(false)
+	account.AddAction(lastSync)
+	account.OnAboutToShow(func() {
+		lastSync.SetVisible(s.session != nil)
+		lastSync.SetText(s.lastSuccessfulSync())
+	})
 	account.AddSeparator()
 	s.subscriptionCommands(account)
 	account.AddAction(s.pendingButton.DefaultAction())

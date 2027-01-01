@@ -86,7 +86,7 @@ func Login(ctx context.Context, transport http.RoundTripper, endpoint, user, pas
 }
 
 type Subscription struct {
-	ID, Title, Folder, IconURL, WebsiteURL string
+	ID, Title, Folder, IconURL, WebsiteURL, FeedURL string
 }
 
 func (c *Client) Subscriptions(ctx context.Context) ([]Subscription, error) {
@@ -99,6 +99,7 @@ func (c *Client) Subscriptions(ctx context.Context) ([]Subscription, error) {
 			ID, Title  string
 			IconURL    any
 			HTMLURL    any `json:"htmlUrl"`
+			URL        any `json:"url"`
 			Categories []struct{ Label string }
 		}
 	}
@@ -113,7 +114,8 @@ func (c *Client) Subscriptions(ctx context.Context) ([]Subscription, error) {
 		// Optional metadata must not prevent a subscription refresh.
 		icon, _ := entry.IconURL.(string)
 		website, _ := entry.HTMLURL.(string)
-		sub := Subscription{ID: entry.ID, Title: entry.Title, IconURL: c.iconURL(icon), WebsiteURL: website}
+		feed, _ := entry.URL.(string)
+		sub := Subscription{ID: entry.ID, Title: entry.Title, IconURL: c.iconURL(icon), WebsiteURL: website, FeedURL: feed}
 		// FreshRSS assigns each feed to a single folder.
 		if len(entry.Categories) > 0 {
 			sub.Folder = entry.Categories[0].Label
@@ -129,7 +131,10 @@ type Item struct {
 	HTML, URL         string
 	Published         int64 // Unix seconds
 	Categories        []string
+	Enclosures        []Enclosure
 }
+
+type Enclosure struct{ Href, Type string }
 
 type Page struct {
 	Items        []Item
@@ -168,6 +173,7 @@ func decodePage(body []byte) (Page, error) {
 			Canonical, Alternate []struct{ Href string }
 			Published            int64
 			Categories           []string
+			Enclosure            json.RawMessage
 		}
 		Continuation string
 	}
@@ -183,6 +189,12 @@ func decodePage(body []byte) (Page, error) {
 			ID: entry.ID, Title: entry.Title, Author: entry.Author, Published: entry.Published,
 			FeedID: entry.Origin.StreamID, FeedTitle: entry.Origin.Title,
 			HTML: entry.Summary.Content, Categories: entry.Categories,
+		}
+		if len(entry.Enclosure) > 0 {
+			var enclosures []Enclosure
+			if json.Unmarshal(entry.Enclosure, &enclosures) == nil {
+				item.Enclosures = enclosures
+			}
 		}
 		if item.HTML == "" {
 			item.HTML = entry.Content.Content

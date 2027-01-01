@@ -121,6 +121,8 @@ func checkSync(t *testing.T) {
 	defer s.Delete()
 	s.db = db
 	s.Show()
+	const priorSync = 1000000000
+	lib.View.LastSync = priorSync
 	s.connected(&session{client: client, initial: lib})
 	c := s.session
 	c.fullHead = first
@@ -137,6 +139,10 @@ func checkSync(t *testing.T) {
 	saved, err := db.Restore(t.Context())
 	if err != nil || len(saved.Articles) != 4 || len(saved.Subscriptions) != 0 || len(s.items) != 4 || s.syncButton.Text() != "Retry sync" || !s.syncButton.IsEnabled() {
 		t.Fatal("failed second page must leave the entire library intact and allow retry")
+	}
+	if c.lastSync != priorSync || !strings.Contains(s.syncButton.ToolTip(), "Cached articles are available.") ||
+		!strings.Contains(s.syncButton.AccessibleDescription(), s.lastSuccessfulSync()) {
+		t.Fatal("a failed sync should retain the timestamp and expose cached reading")
 	}
 	s.applySyncPreferences(manualSync, 4)
 	s.periodicRefresh()
@@ -179,6 +185,9 @@ func checkSync(t *testing.T) {
 	}
 	expireUploads(s)
 	waitForGUI(t, func() bool { return len(c.pending) == 0 })
+	if c.lastSync != priorSync {
+		t.Fatal("uploading pending flags should preserve the last article sync")
+	}
 	if len(edits) != 2 || <-edits != first || <-edits != second || c.syncing == nil {
 		t.Fatal("edits were blocked by the stalled refresh")
 	}
@@ -187,6 +196,9 @@ func checkSync(t *testing.T) {
 	saved, err = db.Restore(t.Context())
 	if err != nil || c.syncFailure != nil || attempt.Load() != 2 || len(saved.Pending) != 0 || len(saved.Articles) != 5 || len(s.items) != 5 || s.items[0].id != arrival || c.fullHead != first {
 		t.Fatalf("sync retry did not reconcile articles: %v, %v", err, c.syncFailure)
+	}
+	if c.lastSync <= priorSync || !strings.Contains(s.syncButton.ToolTip(), s.lastSuccessfulSync()) {
+		t.Fatal("a completed article sync should update the timestamp on the sync control")
 	}
 	if !saved.Articles[1].Starred || s.current.id != second || !s.current.read || !s.current.starred || !saved.Articles[2].Read || !saved.Articles[2].Starred || s.view.VerticalScrollBar().Value() != 180 {
 		t.Fatal("stale refresh overwrote an acknowledged edit, lost the other flag or moved the reader")
@@ -258,8 +270,11 @@ func checkSubscriptionRefresh(t *testing.T) {
 		t.Fatal("could not scroll to the test folder")
 	}
 	lib.Subscriptions = append([]freshrss.Subscription{{ID: "new", Title: "New feed", Folder: "New"}}, lib.Subscriptions...)
-	s.session.syncing = &refresh{}
+	s.session.syncing = &refresh{flagsOnly: true}
 	s.finishSync(lib, nil)
+	if s.session.lastSync != 0 {
+		t.Fatal("a flag-only refresh should preserve the last article sync")
+	}
 	qt.QCoreApplication_ProcessEvents()
 	if folder("Folder 9").IsExpanded() || !folder("New").IsExpanded() {
 		t.Fatal("refresh lost collapsed folders or hid the new feed")
@@ -280,15 +295,20 @@ func TestArrivalCount(t *testing.T) {
 		{ID: "backfill", FeedID: "feed/1", Published: 2}, {ID: "already read", FeedID: "feed/1", Published: 6, Read: true},
 		{ID: "new feed", FeedID: "feed/2", Published: 7},
 	}
-	if notificationArrivalCount(items, rows, 0) != 1 || notificationArrivalCount(nil, rows, 0) != 0 {
+	if notificationArrivalCount(items, rows, nil, 0) != 1 || notificationArrivalCount(nil, rows, nil, 0) != 0 {
 		t.Fatal("counted an old, read or previously cached article")
 	}
-	if notificationArrivalCount(items, rows, 2) != 0 {
+	if notificationArrivalCount(items, rows, nil, 2) != 0 {
 		t.Fatal("count below the notification minimum")
 	}
 	rows = append(rows, store.Article{ID: "another arrival", FeedID: "feed/1", Published: 7})
-	if notificationArrivalCount(items, rows, 2) != 2 {
+	if notificationArrivalCount(items, rows, nil, 2) != 2 {
 		t.Fatal("count equal to the notification minimum should notify")
+	}
+	items = append(items, article{id: "seen other", feedID: "feed/2", published: time.Unix(5, 0)})
+	muted := map[string]bool{"feed/1": true}
+	if notificationArrivalCount(items, rows, muted, 1) != 1 || notificationArrivalCount(items, rows, muted, 2) != 0 {
+		t.Fatal("muted arrivals should not contribute to notification counts or thresholds")
 	}
 }
 

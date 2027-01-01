@@ -80,19 +80,35 @@ func checkSidebar(t *testing.T) {
 	before := feed.Icon(0).CacheKey()
 	palette := qt.NewQPalette7(s.Palette())
 	defer palette.Delete()
-	palette.SetColor2(qt.QPalette__Midlight, s.Palette().ColorWithCr(qt.QPalette__Mid))
+	accent := qt.NewQColor3(44, 115, 116)
+	defer accent.Delete()
+	palette.SetColor2(qt.QPalette__Highlight, accent)
 	s.SetPalette(palette)
 	events()
 	if feed.Icon(0).CacheKey() == before || feed.Icon(0).CacheKey() != s.feedIcons["Field Notes"].CacheKey() {
 		t.Fatal("sidebar and timeline did not refresh local initials together")
 	}
-	if tree.Palette().ColorWithCr(qt.QPalette__Highlight).Name() != palette.ColorWithCr(qt.QPalette__Midlight).Name() {
-		t.Fatal("inactive sidebar kept the old selection color after a palette change")
+	selectionPixel := func() *qt.QColor {
+		row := tree.VisualItemRect(tree.CurrentItem())
+		pix := tree.Viewport().Grab()
+		scale := pix.DevicePixelRatio()
+		// Sample the fill between the label and count.
+		x := tree.Viewport().Width() * 3 / 4
+		return pix.ToImage().PixelColor(int(float64(x)*scale), int(float64(row.Center().Y())*scale))
+	}
+	inactive := selectionPixel()
+	want := selectionSurface(palette, qt.QPalette__Inactive, qt.QPalette__Window)
+	defer want.Delete()
+	if inactive.Name() != want.Name() {
+		t.Fatalf("inactive sidebar selection is %s, want %s after palette change", inactive.Name(), want.Name())
 	}
 	tree.SetFocus()
 	events()
-	if tree.Palette().ColorWithCr(qt.QPalette__Highlight).Name() != palette.ColorWithCr(qt.QPalette__Highlight).Name() {
-		t.Fatal("keyboard focus did not restore the system selection color")
+	active := selectionPixel()
+	ink := palette.Color(qt.QPalette__Active, qt.QPalette__WindowText)
+	fg, bg := luminance(ink.Red(), ink.Green(), ink.Blue()), luminance(active.Red(), active.Green(), active.Blue())
+	if !tree.HasFocus() || active.Rgba() == inactive.Rgba() || max(fg, bg)+0.05 < 4.5*(min(fg, bg)+0.05) {
+		t.Fatal("keyboard focus should produce a distinct, readable sidebar selection")
 	}
 	s.Close()
 }

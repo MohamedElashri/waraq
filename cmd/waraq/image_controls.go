@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"strconv"
 
 	qt "github.com/mappu/miqt/qt6"
 
@@ -11,6 +10,8 @@ import (
 
 type imageControls struct {
 	page               imagePage
+	gallery            *imageGallery
+	thumbnails         timelineThumbnails
 	button             *qt.QToolButton
 	slot               *qt.QAction
 	load, trust, clear *qt.QAction
@@ -130,6 +131,9 @@ func (s *shell) toggleImageFeed() {
 func (s *shell) clearImages() {
 	u := &s.pictures
 	u.clearing = true
+	s.closeImageGallery()
+	s.resetTimelineThumbnails()
+	s.list.Viewport().Update()
 	s.cancelFeedIcons()
 	ctx, cancel := context.WithCancel(context.Background())
 	u.stopClear = cancel
@@ -147,56 +151,12 @@ func (s *shell) clearImages() {
 			// Keep the current article and its eligible sources, without
 			// starting another automatic fetch after a deliberate clear.
 			s.resetFeedIcons()
-			s.list.Viewport().Update()
 			s.dropImageResources()
 			u.page.failed = false
 			s.redrawImages()
 			s.StatusBar().ShowMessage2("Image cache cleared", 2000)
 		}
 		s.imageActions()
+		s.list.Viewport().Update()
 	})
-}
-
-func (s *shell) enlargeImage(link *qt.QUrl) {
-	if link.Scheme() != "waraq-image" {
-		return
-	}
-	id, err := strconv.Atoi(link.Path())
-	pic := s.pictures.page.loaded[id]
-	if err != nil || pic == nil {
-		return
-	}
-	d := qt.NewQDialog(s.QWidget)
-	d.SetAttribute(qt.WA_DeleteOnClose)
-	d.SetWindowTitle("Article Image")
-	layout := qt.NewQVBoxLayout(d.QWidget)
-	scroll := qt.NewQScrollArea2()
-	scroll.SetAlignment(qt.AlignCenter)
-	label := qt.NewQLabel2()
-	label.SetAccessibleName("Enlarged article image")
-	scroll.SetWidget(label.QWidget)
-	layout.AddWidget2(scroll.QWidget, 1)
-	buttons := qt.NewQDialogButtonBox4(qt.QDialogButtonBox__Close)
-	buttons.OnRejected(d.Reject)
-	actual := buttons.AddButton2("Actual Size", qt.QDialogButtonBox__ActionRole)
-	actual.SetCheckable(true)
-	layout.AddWidget(buttons.QWidget)
-	resize := func() {
-		img := pic
-		if !actual.IsChecked() {
-			w, h := scroll.Viewport().Width(), scroll.Viewport().Height()
-			if pic.Width() > w || pic.Height() > h {
-				img = pic.Scaled3(w, h, qt.KeepAspectRatio, qt.SmoothTransformation)
-			}
-		}
-		label.SetPixmap(qt.QPixmap_FromImage(img))
-		label.Resize(img.Width(), img.Height())
-	}
-	actual.OnToggled(func(bool) { resize() })
-	scroll.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
-		super(e)
-		resize()
-	})
-	d.Resize(s.Width()*9/10, s.Height()*9/10)
-	d.Open()
 }

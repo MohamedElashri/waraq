@@ -300,6 +300,9 @@ func (s *shell) login(saved bool) {
 			d.message.SetText("Could not activate the local library.")
 			return
 		}
+		if previous != nil {
+			previous.reauthTried = false
+		}
 		s.connected(next)
 		d.Accept()
 		s.showRequestedSubscription()
@@ -327,14 +330,24 @@ func (s *shell) stopReconnect() {
 // is slow must still belong to the same upload queue when login finishes.
 func (s *shell) reconnectSaved() {
 	c := s.session
-	if c == nil || c.canLoadRemote() || !s.autoConnect.IsChecked() || s.stopConnect != nil {
+	if c == nil || c.canLoadRemote() || !s.autoConnect.IsChecked() || s.stopConnect != nil || s.signIn.IsVisible() {
 		return
+	}
+	recovering := c.client != nil
+	if recovering {
+		if c.reauthTried || c.busy || c.syncing != nil || c.editing {
+			return
+		}
+		c.reauthTried = true
 	}
 	s.stopReconnect()
 	ctx, cancel := context.WithCancel(c.ctx)
 	s.stopConnect = cancel
 	transport := s.transport
 	s.offlineStatus(len(s.items))
+	if recovering {
+		s.refresh.DefaultAction().SetEnabled(false)
+	}
 	background(ctx, func(ctx context.Context) (*freshrss.Client, error) {
 		input, err := savedCredentials()
 		if err != nil {
@@ -347,6 +360,14 @@ func (s *shell) reconnectSaved() {
 		return freshrss.Login(ctx, transport, endpoint, c.user, input.Password)
 	}, func(client *freshrss.Client, err error) {
 		s.stopReconnect()
+		if recovering {
+			if err != nil {
+				s.runNext()
+			} else {
+				s.connected(&session{client: client, unsaved: c.unsaved})
+			}
+			return
+		}
 		if err != nil {
 			if s.requestedSubscription != "" && !s.signIn.IsVisible() {
 				s.showLogin()

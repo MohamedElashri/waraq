@@ -72,6 +72,7 @@ func TestReader(t *testing.T) {
 	checkArticleLabels(t)
 	checkOPMLWorkflow(t)
 	checkAutomaticReconnect(t)
+	checkActiveReconnect(t)
 	checkWakeRefresh(t)
 	checkOffline(t)
 	checkSync(t)

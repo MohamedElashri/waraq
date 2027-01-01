@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -112,7 +113,57 @@ func checkAppearance(t *testing.T) {
 	}
 	s.applyAppearance(defaultAppearance())
 	preview.Delete()
+	checkThemePresets(t, s)
 	s.Close()
+}
+
+func checkThemePresets(t *testing.T, s *shell) {
+	t.Helper()
+	defer s.applyAppearance(defaultAppearance())
+	if len(lightThemeNames) != 10 || len(darkThemeNames) != 10 {
+		t.Fatal("expected ten new presets in each theme group")
+	}
+	seen := make(map[string]string, len(themePresets))
+	roles := [][2]qt.QPalette__ColorRole{
+		{qt.QPalette__Text, qt.QPalette__Base},
+		{qt.QPalette__WindowText, qt.QPalette__Window},
+		{qt.QPalette__ButtonText, qt.QPalette__Button},
+		{qt.QPalette__Link, qt.QPalette__Base},
+		{qt.QPalette__HighlightedText, qt.QPalette__Highlight},
+		{qt.QPalette__ToolTipText, qt.QPalette__ToolTipBase},
+	}
+	for i, names := range [][]string{lightThemeNames, darkThemeNames} {
+		for _, name := range names {
+			a := defaultAppearance()
+			a.Theme = name
+			s.applyAppearance(a)
+			qt.QCoreApplication_ProcessEvents()
+			if s.appearance.Theme != name {
+				t.Errorf("preset %q was not accepted as an appearance setting", name)
+			}
+			p := qt.QGuiApplication_Palette()
+			bg := p.ColorWithCr(qt.QPalette__Base)
+			fg := p.ColorWithCr(qt.QPalette__Text)
+			if (bg.Lightness() < fg.Lightness()) != (i == 1) {
+				t.Errorf("%s is listed in the wrong theme group", name)
+			}
+			if other, ok := seen[bg.Name()]; ok {
+				t.Errorf("%s and %s share the same background", name, other)
+			}
+			seen[bg.Name()] = name
+			checkThemeWidgets(t, s, p)
+			for _, group := range []qt.QPalette__ColorGroup{qt.QPalette__Active, qt.QPalette__Inactive} {
+				for _, pair := range roles {
+					fg, bg := p.Color(group, pair[0]), p.Color(group, pair[1])
+					ink, paper := luminance(fg.Red(), fg.Green(), fg.Blue()), luminance(bg.Red(), bg.Green(), bg.Blue())
+					if ratio := (max(ink, paper) + 0.05) / (min(ink, paper) + 0.05); ratio < 4.5 {
+						t.Errorf("%s palette roles %d and %d have contrast %.2f in group %d", name, pair[0], pair[1], ratio, group)
+					}
+				}
+			}
+			runtime.KeepAlive(p)
+		}
+	}
 }
 
 func checkInterfaceAppearance(t *testing.T) {
@@ -162,7 +213,7 @@ func checkInterfaceAppearance(t *testing.T) {
 	all := palette.ColorWithCr(qt.QPalette__Highlight).Name()
 	preview := newReader(s.QWidget, func(*qt.QUrl) bool { return false })
 	defer preview.Delete()
-	setPreviewTheme(preview, "Dark", "purple")
+	setPreviewTheme(preview, "Midnight", "purple")
 	purple, _ := accentHue("purple")
 	if got := preview.Palette().ColorWithCr(qt.QPalette__Highlight).HslHue(); got != purple {
 		t.Errorf("preview accent hue = %d, want %d", got, purple)

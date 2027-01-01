@@ -149,6 +149,24 @@ func checkWorkspace(t *testing.T) {
 		t.Fatal("narrow window hid commands despite sufficient space")
 	}
 	s.applyToolbar(custom, true)
+	s.workspace.ToolbarWidthPercent = 60
+	s.workspace.HiddenToolbarControls = []string{"library", "images"}
+	for _, width := range []int{610, 1200} {
+		s.Resize(width, 780)
+		s.fitToolbar()
+		events()
+		if s.tools.bar.Width() != s.Width()*60/100 || !s.search.IsVisible() || !s.tools.menu.IsVisible() || s.tools.library.IsVisible() {
+			t.Fatalf("custom toolbar width or controls did not survive resize to %d (toolbar %d)", s.Width(), s.tools.bar.Width())
+		}
+	}
+	s.workspace.ToolbarWidthPercent = minToolbarWidthPercent
+	s.Resize(610, 780)
+	events()
+	if toolbar := s.tools.bar; toolbar.Width() >= s.Width() || !s.search.IsVisible() || !s.tools.menu.IsVisible() ||
+		s.search.X()+s.search.Width() > toolbar.Width() || s.tools.menu.X()+s.tools.menu.Width() > toolbar.Width() {
+		t.Fatal("shortest toolbar did not keep Search and Menu in view")
+	}
+	s.workspace.ToolbarWidthPercent = 60
 	s.Resize(1200, 780)
 	events()
 	s.stack.SetSizes(vertical)
@@ -168,7 +186,8 @@ func checkWorkspace(t *testing.T) {
 	}
 	events()
 	if restored.workspace.Layout != stacked || !slices.Equal(restored.splitter.Sizes(), outer) || !slices.Equal(restored.stack.Sizes(), vertical) ||
-		!restored.workspace.CompactToolbar || restored.read.IsVisible() || !slices.Equal(restored.toolbarChoices(restored.workspace), custom) {
+		!restored.workspace.CompactToolbar || restored.workspace.ToolbarWidthPercent != 60 || restored.tools.library.IsVisible() ||
+		restored.read.IsVisible() || !slices.Equal(restored.toolbarChoices(restored.workspace), custom) {
 		t.Fatalf("workspace restart: got %v %v want %v %v", restored.splitter.Sizes(), restored.stack.Sizes(), outer, vertical)
 	}
 	reset := restored.layoutMenu.Actions()

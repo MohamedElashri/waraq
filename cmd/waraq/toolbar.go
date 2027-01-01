@@ -236,6 +236,14 @@ func (s *shell) iconOnly(slot toolbarSlot, wide bool) bool {
 	}
 }
 
+func (s *shell) hiddenToolbarControls() []string {
+	if s.workspace.HiddenToolbarControls == nil && !s.tools.aligned {
+		// Older customized layouts showed these controls only in the default order.
+		return []string{"library", "share"}
+	}
+	return s.workspace.HiddenToolbarControls
+}
+
 // Let Qt measure the actual theme, fonts and current command labels. Shorten
 // buttons first, then leave trailing commands in the menu on narrow windows.
 func (s *shell) fitToolbar() {
@@ -246,13 +254,13 @@ func (s *shell) fitToolbar() {
 		t.bar.Layout().Activate()
 		t.bar.WidgetForAction(t.share).SetEnabled(s.share.MenuAction().IsEnabled())
 		s.account.SetEnabled(s.account.DefaultAction().IsEnabled())
+		s.pictures.button.SetEnabled(s.pictures.load.IsEnabled())
 		for _, slot := range t.slots {
 			slot.button.SetEnabled(slot.button.DefaultAction().IsEnabled())
 		}
 	}()
 	compact := w.CompactToolbar
 	unit := s.FontMetrics().Height()
-	wide := s.Width() >= 67*unit
 	page := s.compactPage
 	t.compactNavSlot.SetVisible(page != compactOff)
 	t.search.SetVisible(page == compactOff || page == compactTimeline)
@@ -273,9 +281,31 @@ func (s *shell) fitToolbar() {
 	t.paneAligned = false
 	t.timelineGap.SetFixedWidth(0)
 	t.readerGap.SetFixedWidth(0)
+	width := s.Width()
+	searchWidth := s.search.MinimumWidth()
+	if percent := toolbarWidthPercent(w.ToolbarWidthPercent); percent < 100 {
+		layout := t.bar.Layout()
+		margins := layout.ContentsMargins()
+		spacing := layout.Spacing()
+		pinned := t.menu.SizeHint().Width() + margins.Left() + margins.Right() + spacing
+		if t.search.IsVisible() {
+			searchWidth = max(searchWidth, s.search.MinimumSizeHint().Width())
+			pinned += searchWidth + spacing
+		}
+		if t.compactNavSlot.IsVisible() {
+			pinned += t.compactNav.SizeHint().Width() + spacing
+		}
+		width = min(width, max(width*percent/100, pinned))
+	}
+	if t.bar.MaximumWidth() != width {
+		t.bar.SetMaximumWidth(width)
+	}
+	wide := width >= 67*unit
 	t.bar.Update()
-	t.share.SetVisible(t.aligned && (page == compactOff || page == compactReader))
-	t.library.SetVisible(t.aligned && page == compactOff && !s.focusAction.IsChecked())
+	hidden := s.hiddenToolbarControls()
+	t.share.SetVisible(!slices.Contains(hidden, "share") && (page == compactOff || page == compactReader))
+	t.library.SetVisible(!slices.Contains(hidden, "library") && page == compactOff && !s.focusAction.IsChecked())
+	s.pictures.slot.SetVisible(s.pictures.load.IsEnabled() && !slices.Contains(hidden, "images"))
 	if s.session == nil && t.aligned {
 		s.account.SetToolButtonStyle(qt.ToolButtonTextOnly)
 		s.account.DefaultAction().SetIconText("Connect")
@@ -335,11 +365,11 @@ func (s *shell) fitToolbar() {
 	}
 	fits := func() bool {
 		t.bar.Layout().Invalidate()
-		width := t.bar.SizeHint().Width()
+		need := t.bar.SizeHint().Width()
 		if t.search.IsVisible() {
-			width -= s.search.SizeHint().Width() - s.search.MinimumWidth()
+			need -= s.search.SizeHint().Width() - searchWidth
 		}
-		return width <= s.Width()
+		return need <= width
 	}
 	image := s.pictures.button
 	image.SetToolButtonStyle(qt.ToolButtonTextBesideIcon)
@@ -371,6 +401,12 @@ func (s *shell) fitToolbar() {
 	for i := len(shown) - 1; i >= 0 && !fits(); i-- {
 		shown[i].widget.SetVisible(false)
 		shown[i].separator.SetVisible(false)
+	}
+	if !fits() {
+		s.pictures.slot.SetVisible(false)
+	}
+	if !fits() {
+		t.offline.SetVisible(false)
 	}
 }
 

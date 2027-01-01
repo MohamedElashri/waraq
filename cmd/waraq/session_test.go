@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	qt "github.com/mappu/miqt/qt6"
 	"github.com/zalando/go-keyring"
 
+	"waraq/internal/freshrss"
 	"waraq/internal/store"
 )
 
@@ -404,6 +406,87 @@ func checkAutomaticReconnect(t *testing.T) {
 	s.autoConnect.Trigger()
 	if s.currentView().AutoConnect {
 		t.Fatal("could not disable automatic login")
+	}
+	s.Close()
+}
+
+func checkActiveReconnect(t *testing.T) {
+	t.Helper()
+	keyring.MockInit()
+	defer keyring.MockRestore()
+	const endpoint = "https://example.invalid/api/greader.php"
+	db, err := store.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestLibrary(t, db)
+	lib, err := db.Import(t.Context(), endpoint, "reader", nil, []store.Article{{ID: "cached", Title: "Cached"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib.View.AutoConnect = true
+	if err := keyring.Set(keyringService, keyringAccount, `{"Endpoint":"https://example.invalid","Username":"reader","Password":"fixture"}`); err != nil {
+		t.Fatal(err)
+	}
+	var signIns, pulls atomic.Int32
+	var reject atomic.Bool
+	transport := testTransport(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/api/greader.php/") {
+		case "accounts/ClientLogin":
+			signIns.Add(1)
+			if r.FormValue("Email") != "reader" || r.FormValue("Passwd") != "fixture" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			writeResponse(t, w, "Auth=fixture")
+		case "reader/api/0/token":
+			writeResponse(t, w, "fixture")
+		case "reader/api/0/subscription/list":
+			if pulls.Add(1) == 1 || reject.Load() {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			writeResponse(t, w, `{"subscriptions":[]}`)
+		case "reader/api/0/tag/list":
+			writeResponse(t, w, `{"tags":[]}`)
+		case "reader/api/0/stream/contents/reading-list":
+			writeResponse(t, w, `{"items":[{"id":"cached","title":"Cached","categories":[]}]}`)
+		case "reader/api/0/stream/items/ids":
+			writeResponse(t, w, `{"itemRefs":[]}`)
+		default:
+			t.Errorf("unexpected request during recovery: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	client, err := freshrss.Login(t.Context(), transport, endpoint, "reader", "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newShell(nil, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.db, s.transport = db, transport
+	c := &session{client: client, initial: lib}
+	s.connected(c)
+	s.star.Click()
+	if len(c.pending) != 1 {
+		t.Fatal("expected a queued local edit")
+	}
+	wantEdit := c.pending[0]
+	s.syncNow()
+	waitForGUI(t, func() bool { return c.syncing == nil && s.stopConnect == nil })
+	if c.syncFailure != nil || c.client == client || signIns.Load() != 2 || pulls.Load() != 2 || s.signIn.IsVisible() {
+		t.Fatal("sync did not recover with the saved sign-in")
+	}
+	if s.session != c || s.current == nil || s.current.id != "cached" || !s.current.starred || len(c.pending) != 1 || c.pending[0] != wantEdit {
+		t.Fatal("automatic reauthentication changed the cached selection or queued edit")
+	}
+
+	reject.Store(true)
+	s.syncNow()
+	waitForGUI(t, func() bool { return c.syncing == nil && s.stopConnect == nil })
+	if !errors.Is(c.syncFailure, freshrss.ErrAuth) || signIns.Load() != 3 || pulls.Load() != 4 ||
+		s.retryConnect.IsActive() || s.signIn.IsVisible() || !s.refresh.IsEnabled() || s.refresh.Text() != "Sign in again" {
+		t.Fatal("repeated authorization failure should offer manual sign-in after one recovery attempt")
 	}
 	s.Close()
 }

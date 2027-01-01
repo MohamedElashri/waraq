@@ -11,7 +11,6 @@ import (
 )
 
 var (
-	themes   = []string{"System", "Light", "Dark", "Sepia"}
 	spacings = []string{"Compact", "Normal", "Relaxed"}
 	widths   = []string{"Narrow", "Medium", "Wide"}
 )

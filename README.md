@@ -54,9 +54,10 @@ Open **Waraq** from the desktop menu or run `~/.local/bin/waraq`. Choose
 **Try Demo** to explore the reader without an account.
 
 To sign in, enable API access in FreshRSS and enter your server URL, username
-and **API password**. Save your sign-in in the desktop keyring to use
-**Settings > Sync & Offline > Reconnect on startup**. Otherwise Waraq starts offline. The local
-article cache is unencrypted.
+and **API password**. Save your sign-in in the desktop keyring and enable
+**Settings > Sync & Offline > Reconnect automatically** to connect at startup
+and try signing in again if FreshRSS rejects an active session. By default,
+Waraq starts offline. The local article cache is unencrypted.
 
 An article stays unread while you read it. Waraq marks it read when you
 move to another article or leave the view. Previews, closing Waraq and
@@ -64,10 +65,12 @@ disconnecting leave it unread. Press **M** to change the current state
 immediately. For manual marking only, turn off **Settings > Reading > Mark read
 when leaving an article**.
 
-Open **Settings** with **Ctrl+,**. Appearance controls the theme, interface
-font and size, accent color, and workspace layout. Reading controls article
-typography, alignment, details, and link behavior. You can also prefer saved
-Reader View text when it is available. Use **Sync & Offline** to choose a
+Open **Settings** with **Ctrl+,**. Appearance includes 10 light and 10 dark
+theme presets, interface font and size, accent color, and workspace layout.
+Choose **Configure Toolbar** in Appearance or right-click the toolbar to
+set its width, reorder its commands, and choose which controls to show.
+Reading controls article typography, alignment, details, and link behavior.
+You can also prefer saved Reader View text when it is available. Use **Sync & Offline** to choose a
 refresh interval and notification threshold per account, and **Shortcuts**
 to edit key bindings or restore the defaults. On desktops that report wake
 events, Waraq catches up after sleep when an automatic refresh was due.

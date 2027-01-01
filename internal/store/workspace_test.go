@@ -23,6 +23,7 @@ func TestSharedWorkspace(t *testing.T) {
 	want := Workspace{
 		Layout: "stacked", Splitters: map[string][]byte{"columns": {1, 2}, "stacked": {3, 4}},
 		ToolbarOrder: []string{"star", "read"}, HiddenTools: []string{"read"}, CompactToolbar: true, ToolbarMigrated: true,
+		ToolbarWidthPercent: 65, HiddenToolbarControls: []string{},
 		SmartFeedOrder: []string{"starred", "all", "today", "unread"}, HiddenSmartFeeds: []string{"today"},
 	}
 	samples.View.Workspace = want

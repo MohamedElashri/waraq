@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -73,7 +74,7 @@ func (s *shell) showSettings() {
 
 	appearancePage := page("Appearance", "preferences-desktop-theme")
 	appearance := settingsForm(appearancePage, unit)
-	theme := settingsChoice(appearance, "App &theme", themes, s.appearance.Theme)
+	theme := settingsThemeChoice(appearance, s.appearance.Theme)
 	changed, refreshReading := func() {}, func() {}
 	withInterface := s.interfaceSettings(appearance, func() {
 		refreshReading()
@@ -112,7 +113,7 @@ func (s *shell) showSettings() {
 
 	syncPage := page("Sync & Offline", "folder-sync")
 	sync := settingsForm(syncPage, unit)
-	start := settingsCheck(sync, "Reconnect on &startup", s.autoConnect.IsChecked())
+	start := settingsCheck(sync, "Reconnect &automatically", s.autoConnect.IsChecked())
 	start.SetEnabled(s.autoConnect.IsEnabled())
 	start.SetToolTip(s.autoConnect.ToolTip())
 	notify := settingsCheck(sync, "Show &notifications for new articles", s.notify.IsChecked())
@@ -243,6 +244,60 @@ func settingsChoice(form *qt.QFormLayout, label string, options []string, select
 	box.SetCurrentText(selected)
 	form.AddRow3(label, box.QWidget)
 	return box
+}
+
+func settingsThemeChoice(form *qt.QFormLayout, selected string) *qt.QComboBox {
+	box := settingsChoice(form, "App &theme", themes, selected)
+	model := qt.UnsafeNewQStandardItemModel(box.Model().UnsafePointer())
+	darkStart := len(themes) - len(darkThemeNames)
+	lightStart := darkStart - len(lightThemeNames)
+	box.InsertItem(darkStart, "Dark themes")
+	model.Item(darkStart).SetFlags(qt.NoItemFlags)
+	box.InsertItem(lightStart, "Light themes")
+	model.Item(lightStart).SetFlags(qt.NoItemFlags)
+
+	useBoundedSettingsPopup(box)
+	view := box.View()
+	box.SetMaxVisibleItems(14)
+	delegate := qt.NewQStyledItemDelegate2(view.QObject)
+	delegate.OnInitStyleOption(func(base func(*qt.QStyleOptionViewItem, *qt.QModelIndex), option *qt.QStyleOptionViewItem, index *qt.QModelIndex) {
+		base(option, index)
+		if index.Flags() == qt.NoItemFlags {
+			// These rows are headings. Keep them legible while skipping them in navigation.
+			option.SetState(option.State() | qt.QStyle__State_Enabled)
+			font := option.Font()
+			font.SetBold(true)
+			option.SetFont(*font)
+			runtime.KeepAlive(font)
+		}
+	})
+	view.SetItemDelegate(delegate.QAbstractItemDelegate)
+	return box
+}
+
+func settingsFontChoice(form *qt.QFormLayout, label, defaultLabel string) *qt.QComboBox {
+	box := settingsChoice(form, label, append([]string{defaultLabel}, qt.QFontDatabase_Families()...), "")
+	box.SetSizeAdjustPolicy(qt.QComboBox__AdjustToMinimumContentsLengthWithIcon)
+	box.SetMinimumContentsLength(16)
+
+	useBoundedSettingsPopup(box)
+	return box
+}
+
+// Menu-style popups ignore the row limit and scroll when the pointer rests
+// on an arrow. Keep long option lists in a bounded popup with a scrollbar.
+func useBoundedSettingsPopup(box *qt.QComboBox) {
+	style := qt.NewQProxyStyle2(box.Style().ObjectName())
+	style.SetParent(box.QObject)
+	style.OnStyleHint(func(base func(qt.QStyle__StyleHint, *qt.QStyleOption, *qt.QWidget, *qt.QStyleHintReturn) int,
+		hint qt.QStyle__StyleHint, option *qt.QStyleOption, widget *qt.QWidget, result *qt.QStyleHintReturn) int {
+		if hint == qt.QStyle__SH_ComboBox_Popup {
+			return 0
+		}
+		return base(hint, option, widget, result)
+	})
+	box.SetStyle(style.QStyle)
+	box.View().SetVerticalScrollBarPolicy(qt.ScrollBarAsNeeded)
 }
 
 func settingsCheck(form *qt.QFormLayout, label string, checked bool) *qt.QCheckBox {

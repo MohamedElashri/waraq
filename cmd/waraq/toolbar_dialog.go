@@ -1,10 +1,29 @@
 package main
 
-import qt "github.com/mappu/miqt/qt6"
+import (
+	"slices"
+
+	qt "github.com/mappu/miqt/qt6"
+)
 
 type toolbarChoice struct {
 	id, label string
 	hidden    bool
+}
+
+type toolbarOptions struct {
+	compact        bool
+	widthPercent   int
+	hiddenControls []string
+}
+
+const minToolbarWidthPercent = 25
+
+func toolbarWidthPercent(width int) int {
+	if width < minToolbarWidthPercent || width > 100 {
+		return 100
+	}
+	return width
 }
 
 // Both toolbar commands and smart feeds support keyboard reordering and
@@ -62,7 +81,7 @@ func orderButtons(d *qt.QDialog, layout *qt.QVBoxLayout, reset func()) {
 	layout.AddWidget(buttons.QWidget)
 }
 
-func configureToolbar(parent *qt.QWidget, current, defaults []toolbarChoice, compact bool, apply func([]toolbarChoice, bool)) *qt.QDialog {
+func configureToolbar(parent *qt.QWidget, current, defaults []toolbarChoice, options toolbarOptions, apply func([]toolbarChoice, toolbarOptions)) *qt.QDialog {
 	d, layout, list := orderedListDialog(parent, "Configure Toolbar",
 		"Check the commands to show. Search and Menu stay on the right.", "Toolbar commands")
 	unit := d.FontMetrics().LineSpacing()
@@ -72,9 +91,24 @@ func configureToolbar(parent *qt.QWidget, current, defaults []toolbarChoice, com
 	style.SetAccessibleName("Button style")
 	style.AddItems([]string{"Adaptive labels", "Compact icons"})
 	form.AddRow3("Button &style", style.QWidget)
+	width := qt.NewQSpinBox2()
+	width.SetAccessibleName("Toolbar width")
+	width.SetRange(minToolbarWidthPercent, 100)
+	width.SetSingleStep(5)
+	width.SetSuffix("%")
+	width.SetToolTip("Percentage of the window width. Search and Menu always have room.")
+	form.AddRow3("Toolbar &width", width.QWidget)
+	controls := qt.NewQHBoxLayout2()
+	controlIDs := []string{"library", "share", "images"}
+	checks := make([]*qt.QCheckBox, len(controlIDs))
+	for i, label := range []string{"&Library toggle", "Share &article", "Article &images"} {
+		checks[i] = qt.NewQCheckBox3(label)
+		controls.AddWidget(checks[i].QWidget)
+	}
+	form.AddRow4("Also show", controls.QLayout)
 	layout.AddLayout(form.QLayout)
 
-	fill := func(choices []toolbarChoice, icons bool) {
+	fill := func(choices []toolbarChoice, options toolbarOptions) {
 		list.Clear()
 		for _, choice := range choices {
 			item := qt.NewQListWidgetItem7(choice.label, list)
@@ -89,12 +123,16 @@ func configureToolbar(parent *qt.QWidget, current, defaults []toolbarChoice, com
 		}
 		list.SetCurrentRow(0)
 		style.SetCurrentIndex(0)
-		if icons {
+		if options.compact {
 			style.SetCurrentIndex(1)
+		}
+		width.SetValue(toolbarWidthPercent(options.widthPercent))
+		for i, id := range controlIDs {
+			checks[i].SetChecked(!slices.Contains(options.hiddenControls, id))
 		}
 		list.SetFocus()
 	}
-	orderButtons(d, layout, func() { fill(defaults, false) })
+	orderButtons(d, layout, func() { fill(defaults, toolbarOptions{}) })
 	d.OnAccepted(func() {
 		result := make([]toolbarChoice, list.Count())
 		for i := range result {
@@ -104,10 +142,18 @@ func configureToolbar(parent *qt.QWidget, current, defaults []toolbarChoice, com
 				hidden: item.CheckState() == qt.Unchecked,
 			}
 		}
-		apply(result, style.CurrentIndex() == 1)
+		options := toolbarOptions{
+			compact: style.CurrentIndex() == 1, widthPercent: width.Value(), hiddenControls: []string{},
+		}
+		for i, id := range controlIDs {
+			if !checks[i].IsChecked() {
+				options.hiddenControls = append(options.hiddenControls, id)
+			}
+		}
+		apply(result, options)
 	})
 	d.Resize(min(parent.Width(), 30*unit), min(parent.Height(), 26*unit))
-	fill(current, compact)
+	fill(current, options)
 	d.Open()
 	return d
 }

@@ -70,6 +70,12 @@ func checkImages(t *testing.T) {
 	if !u.button.IsVisible() || !s.tools.menu.IsVisible() || !s.search.IsVisible() {
 		t.Fatal("narrow window lost pinned commands")
 	}
+	s.workspace.HiddenToolbarControls = []string{"images"}
+	s.fitToolbar()
+	qt.QCoreApplication_ProcessEvents()
+	if u.button.IsVisible() || !u.load.IsEnabled() {
+		t.Fatal("hiding the image button should keep its shortcut available")
+	}
 	height := s.view.Height()
 	s.view.SetFocus()
 	qt.QCoreApplication_ProcessEvents()

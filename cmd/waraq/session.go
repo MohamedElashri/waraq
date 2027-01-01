@@ -37,6 +37,7 @@ type session struct {
 	syncing                 *refresh
 	editing                 bool
 	syncFailure             error
+	reauthTried             bool
 }
 
 func cacheItems(items []freshrss.Item) []store.Article {
@@ -290,7 +291,7 @@ func (s *shell) enqueue(edits []store.Edit, changed map[string]bool) {
 
 func (s *shell) loadOrRetry() {
 	c := s.session
-	if c.client == nil || errors.Is(c.failure, freshrss.ErrAuth) {
+	if !c.canLoadRemote() {
 		s.showLogin()
 		return
 	}
@@ -339,14 +340,26 @@ func (s *shell) runNext() {
 		return
 	}
 	s.syncButton.DefaultAction().SetEnabled(false)
-	if c.editing || c.busy || c.failure != nil || (c.syncing != nil && c.syncing.saving) {
+	if c.editing || c.busy || (c.syncing != nil && c.syncing.saving) {
 		return
 	}
-	if errors.Is(c.syncFailure, freshrss.ErrAuth) {
-		c.failure = c.syncFailure
-		s.setStatus("Session expired. Sign in again. "+s.cachedReading(), true)
-		s.setRefreshCommand("Sign in again", "Sign in again (Ctrl+R)")
-		s.refresh.DefaultAction().SetEnabled(true)
+	if !c.canLoadRemote() {
+		// A refresh and an upload can overlap. Wait for both before replacing
+		// the client so their results belong to the same sign-in.
+		if c.syncing == nil {
+			if errors.Is(c.syncFailure, freshrss.ErrAuth) {
+				c.failure = c.syncFailure
+			}
+			s.reconnectSaved()
+			if s.stopConnect == nil {
+				s.setStatus("Session expired. Sign in again. "+s.cachedReading(), true)
+				s.setRefreshCommand("Sign in again", "Sign in again (Ctrl+R)")
+				s.refresh.DefaultAction().SetEnabled(true)
+			}
+		}
+		return
+	}
+	if c.failure != nil {
 		return
 	}
 	if len(c.pending) > 0 {
@@ -378,6 +391,9 @@ func (s *shell) runNext() {
 	}
 	s.syncButton.DefaultAction().SetEnabled(true)
 	s.syncButton.DefaultAction().SetText("Sync now")
+	if c.syncFailure == nil {
+		c.reauthTried = false
+	}
 	if c.syncFailure != nil {
 		message := "Sync failed. " + s.cachedReading() + " Choose Retry sync to try again."
 		if s.syncMinutes != manualSync && s.syncTimer.IsActive() {
@@ -416,15 +432,14 @@ func (s *shell) upload(c *session, action store.Edit) {
 		if err != nil {
 			c.failure = err
 			s.stopExpiredRequests(err)
-			s.refresh.DefaultAction().SetEnabled(c.syncing == nil)
-			s.syncButton.DefaultAction().SetEnabled(c.syncing == nil && !errors.Is(err, freshrss.ErrAuth))
-			if errors.Is(err, freshrss.ErrAuth) {
-				s.setStatus("Session expired. Sign in again. "+s.cachedReading(), true)
-				s.setRefreshCommand("Sign in again", "Sign in again (Ctrl+R)")
-			} else {
-				s.setStatus("Saved locally. Upload failed.", true)
-				s.setRefreshCommand("Retry", "Retry uploading changes (Ctrl+R)")
+			if !c.canLoadRemote() {
+				s.runNext()
+				return
 			}
+			s.refresh.DefaultAction().SetEnabled(c.syncing == nil)
+			s.syncButton.DefaultAction().SetEnabled(c.syncing == nil)
+			s.setStatus("Saved locally. Upload failed.", true)
+			s.setRefreshCommand("Retry", "Retry uploading changes (Ctrl+R)")
 			return
 		}
 		// A later edit may have replaced this revision during the request.

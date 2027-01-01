@@ -14,6 +14,7 @@ func checkWorkspace(t *testing.T) {
 	t.Helper()
 	checkWindowFit(t)
 	checkWindowControls(t)
+	checkStackedCompactWidth(t)
 	checkPaneReflow(t)
 	events := qt.QCoreApplication_ProcessEvents
 	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
@@ -272,6 +273,39 @@ func checkWindowControls(t *testing.T) {
 		if s.compactPage != compactOff || s.workspace.Layout != layout.key {
 			t.Fatalf("widening the window did not restore %s", layout.key)
 		}
+	}
+	s.Close()
+}
+
+func checkStackedCompactWidth(t *testing.T) {
+	t.Helper()
+	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Show()
+	font := qt.NewQFont5(s.Font())
+	defer font.Delete()
+	font.SetPixelSize(40)
+	s.SetFont(font)
+	events := qt.QCoreApplication_ProcessEvents
+	events()
+
+	// This width fits the vertical stack but cannot fit all three panes side by side.
+	width := max(800, s.libraryPane.MinimumWidth()+max(s.listPane.MinimumWidth(), s.readerWidget.MinimumWidth())+s.splitter.HandleWidth())
+	s.layouts[stacked].Trigger()
+	s.Resize(width, s.Height())
+	events()
+	if s.compactPage != compactOff || !s.libraryPane.IsVisible() || !s.listPane.IsVisible() || !s.readerWidget.IsVisible() {
+		t.Fatalf("stacked workspace compacted at %dpx with room for all panes", width)
+	}
+	s.layouts[columns].Trigger()
+	events()
+	if s.Width() != width || s.compactPage == compactOff {
+		t.Fatalf("three columns did not enter compact mode at the same %dpx width", width)
+	}
+	s.layouts[stacked].Trigger()
+	events()
+	if s.Width() != width || s.compactPage != compactOff || !s.libraryPane.IsVisible() || !s.readerWidget.IsVisible() {
+		t.Fatalf("stacked workspace did not return to expanded mode at %dpx", width)
 	}
 	s.Close()
 }

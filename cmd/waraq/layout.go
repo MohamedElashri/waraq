@@ -163,25 +163,40 @@ func (s *shell) setPaneVisibility(library, timeline bool) {
 	s.readerWidget.SetVisible(reader)
 }
 
-func (s *shell) updateCompactLayout(width int) {
-	expandedWidth := s.libraryPane.MinimumWidth() + s.listPane.MinimumWidth() +
-		s.readerWidget.MinimumWidth() + 2*s.splitter.HandleWidth()
-	if width < max(expandedWidth, 680, min(800, 42*s.FontMetrics().Height())) {
-		if s.compactPage != compactOff {
-			return
-		}
-		s.savePanes()
-		s.compactPage = compactTimeline
-		if s.current != nil && (s.focusAction.IsChecked() || s.view.HasFocus() || s.find.bar.IsVisible()) {
-			s.compactPage = compactReader
-		} else if s.tree.HasFocus() {
-			s.compactPage = compactLibrary
-		}
-		s.showPanes(false, false)
-	} else if s.compactPage != compactOff {
-		s.compactPage = compactOff
-		s.arrangePanes(s.workspace.Layout)
+func (s *shell) compactPageForWidth(width int, layout string) compactPage {
+	handle := s.splitter.HandleWidth()
+	timeline, reader := s.listPane.MinimumWidth(), s.readerWidget.MinimumWidth()
+	expandedWidth := s.libraryPane.MinimumWidth() + timeline + reader + 2*handle
+	if layout == stacked {
+		expandedWidth = s.libraryPane.MinimumWidth() + max(timeline, reader) + handle
 	}
+	if width >= max(expandedWidth, 680, min(800, 42*s.FontMetrics().Height())) {
+		return compactOff
+	}
+	if s.compactPage != compactOff {
+		return s.compactPage
+	}
+	if s.current != nil && (s.focusAction.IsChecked() || s.view.HasFocus() || s.find.bar.IsVisible()) {
+		return compactReader
+	}
+	if s.tree.HasFocus() {
+		return compactLibrary
+	}
+	return compactTimeline
+}
+
+func (s *shell) updateCompactLayout(width int) {
+	page := s.compactPageForWidth(width, s.workspace.Layout)
+	if page == s.compactPage {
+		return
+	}
+	if page == compactOff {
+		s.arrangePanes(s.workspace.Layout)
+		return
+	}
+	s.savePanes()
+	s.compactPage = page
+	s.showPanes(false, false)
 }
 
 func (s *shell) showCompactPage(page compactPage) {
@@ -224,6 +239,7 @@ func (s *shell) arrangePanes(name string) {
 	top := s.list.VerticalScrollBar().Value()
 	s.SetUpdatesEnabled(false)
 	defer s.SetUpdatesEnabled(true)
+	s.compactPage = s.compactPageForWidth(s.Width(), name)
 	s.workspace.Layout = name
 	s.layouts[name].SetChecked(true)
 	restore := func(split *qt.QSplitter, key string, orientation qt.Orientation, sizes []int) {

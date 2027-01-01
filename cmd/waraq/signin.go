@@ -295,6 +295,9 @@ func (s *shell) login(saved bool) {
 			d.message.SetText("Could not activate the local library.")
 			return
 		}
+		if previous != nil {
+			previous.reauthTried = false
+		}
 		s.connected(next)
 		d.Accept()
 	})
@@ -321,8 +324,16 @@ func (s *shell) stopReconnect() {
 // is slow must still belong to the same upload queue when login finishes.
 func (s *shell) reconnectSaved() {
 	c := s.session
-	if c == nil || c.client != nil || !s.autoConnect.IsChecked() {
+	if c == nil || !s.autoConnect.IsChecked() || s.stopConnect != nil || s.signIn.IsVisible() {
 		return
+	}
+	recovering := c.client != nil
+	if recovering {
+		if c.canLoadRemote() || c.reauthTried || c.busy || c.syncing != nil || c.editing {
+			return
+		}
+		c.reauthTried = true
+		s.refresh.DefaultAction().SetEnabled(false)
 	}
 	s.stopReconnect()
 	ctx, cancel := context.WithCancel(c.ctx)
@@ -341,6 +352,14 @@ func (s *shell) reconnectSaved() {
 		return freshrss.Login(ctx, transport, endpoint, c.user, input.Password)
 	}, func(client *freshrss.Client, err error) {
 		s.stopReconnect()
+		if recovering {
+			if err != nil {
+				s.runNext()
+			} else {
+				s.connected(&session{client: client, unsaved: c.unsaved})
+			}
+			return
+		}
 		if err != nil {
 			if errors.Is(err, freshrss.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
 				s.setStatus("Offline. Retrying in one minute.", true)

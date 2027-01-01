@@ -112,7 +112,7 @@ func (s *shell) showSettings() {
 
 	syncPage := page("Sync & Offline", "folder-sync")
 	sync := settingsForm(syncPage, unit)
-	start := settingsCheck(sync, "Reconnect on &startup", s.autoConnect.IsChecked())
+	start := settingsCheck(sync, "Reconnect &automatically", s.autoConnect.IsChecked())
 	start.SetEnabled(s.autoConnect.IsEnabled())
 	start.SetToolTip(s.autoConnect.ToolTip())
 	notify := settingsCheck(sync, "Show &notifications for new articles", s.notify.IsChecked())

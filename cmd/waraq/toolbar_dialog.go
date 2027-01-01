@@ -99,13 +99,18 @@ func configureToolbar(parent *qt.QWidget, current, defaults []toolbarChoice, opt
 	width.SetToolTip("Percentage of the window width. Search and Menu always have room.")
 	form.AddRow3("Toolbar &width", width.QWidget)
 	controls := qt.NewQHBoxLayout2()
-	controlIDs := []string{"library", "share", "images"}
-	checks := make([]*qt.QCheckBox, len(controlIDs))
-	for i, label := range []string{"&Library toggle", "Share &article", "Article &images"} {
-		checks[i] = qt.NewQCheckBox3(label)
-		controls.AddWidget(checks[i].QWidget)
+	controlIDs := []string{"library", "share", "images", "subscribe"}
+	checks := []*qt.QCheckBox{
+		qt.NewQCheckBox3("&Library toggle"),
+		qt.NewQCheckBox3("Share &article"),
+		qt.NewQCheckBox3("Article &images"),
+		qt.NewQCheckBox3("Show Add &Feeds in Library"),
+	}
+	for _, check := range checks[:3] {
+		controls.AddWidget(check.QWidget)
 	}
 	form.AddRow4("Also show", controls.QLayout)
+	form.AddRowWithWidget(checks[3].QWidget)
 	layout.AddLayout(form.QLayout)
 
 	fill := func(choices []toolbarChoice, options toolbarOptions) {

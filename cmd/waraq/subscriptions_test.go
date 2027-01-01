@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,8 +16,74 @@ import (
 	"waraq/internal/store"
 )
 
+func checkLibrarySubscriptionPlacement(t *testing.T) {
+	t.Helper()
+	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Resize(1200, 780)
+	s.Show()
+	events := qt.QCoreApplication_ProcessEvents
+	events()
+
+	checkTrailing := func() {
+		t.Helper()
+		edge := s.libraryHeader.X() + s.subscribe.X() + s.subscribe.Width()
+		if gap := s.libraryPane.Width() - edge; !s.subscribe.IsVisible() || gap < 0 || gap > s.FontMetrics().Height() {
+			t.Fatalf("Add Feeds should be visible at the Library edge in %s, gap %d", s.workspace.Layout, gap)
+		}
+	}
+	for _, layout := range []string{columns, stacked, mirrored} {
+		s.arrangePanes(layout)
+		for _, width := range []int{100, 60, minToolbarWidthPercent} {
+			s.workspace.ToolbarWidthPercent = width
+			s.fitToolbar()
+			events()
+			checkTrailing()
+		}
+	}
+
+	s.list.SetFocus()
+	s.Resize(540, 780)
+	events()
+	if s.compactPage != compactTimeline || s.subscribe.IsVisible() {
+		t.Fatal("Add Feeds should stay with the Library when the compact timeline is open")
+	}
+	s.showCompactPage(compactLibrary)
+	events()
+	checkTrailing()
+	s.showCompactPage(compactReader)
+	events()
+	if s.compactPage != compactReader || s.subscribe.IsVisible() {
+		t.Fatal("Add Feeds should stay with the Library when the compact reader is open")
+	}
+
+	s.Resize(1200, 780)
+	events()
+	v := s.currentView()
+	v.Workspace.ToolbarOrder = append([]string{"subscribe"}, v.Workspace.ToolbarOrder...)
+	v.Workspace.HiddenTools = append([]string{"subscribe"}, v.Workspace.HiddenTools...)
+	s.restoreWorkspace(v)
+	events()
+	if s.subscribe.IsVisible() || slices.Contains(s.workspace.ToolbarOrder, "subscribe") ||
+		!slices.Equal(s.workspace.HiddenToolbarControls, []string{"library", "share", "subscribe"}) {
+		t.Fatal("moving Add Feeds should preserve its old hidden setting and unaffected custom controls")
+	}
+	v.Workspace.ToolbarOrder = []string{"star", "subscribe", "read"}
+	v.Workspace.HiddenToolbarControls = []string{"images"}
+	s.restoreWorkspace(v)
+	events()
+	if s.subscribe.IsVisible() || !slices.Equal(s.workspace.HiddenToolbarControls, []string{"images", "subscribe"}) {
+		t.Fatal("moving Add Feeds should preserve explicitly chosen controls")
+	}
+	s.workspace.HiddenToolbarControls = []string{"library", "share"}
+	s.applyToolbar(s.toolbarChoices(s.workspace), false)
+	events()
+	checkTrailing()
+}
+
 func checkSubscriptionActions(t *testing.T) {
 	t.Helper()
+	checkLibrarySubscriptionPlacement(t)
 	const endpoint = "https://example.invalid/api/greader.php"
 	const oldURL, newURL = "https://feeds.example.invalid/old.xml", "https://feeds.example.invalid/new.xml"
 	const oldID, newID = "feed/" + oldURL, "feed/" + newURL
@@ -89,17 +156,18 @@ func checkSubscriptionActions(t *testing.T) {
 	s.connected(&session{client: client, initial: lib})
 	process := qt.QCoreApplication_ProcessEvents
 	process()
-	if !s.tools.bar.IsAncestorOf(s.subscribe.QWidget) || !s.subscribe.IsVisible() || !s.subscribe.IsEnabled() ||
+	if !s.libraryPane.IsAncestorOf(s.subscribe.QWidget) || s.tools.bar.IsAncestorOf(s.subscribe.QWidget) ||
+		!s.subscribe.IsVisible() || !s.subscribe.IsEnabled() ||
 		s.subscribe.Icon().IsNull() || s.subscribe.ToolButtonStyle() != qt.ToolButtonIconOnly {
-		t.Fatal("Subscribe should appear as an enabled plus button in the top toolbar")
+		t.Fatal("Subscribe should appear as an enabled plus button in the Library header")
 	}
 	addMenu := s.subscribe.Menu()
 	if addMenu == nil || s.subscribe.PopupMode() != qt.QToolButton__InstantPopup {
-		t.Fatal("the toolbar plus button should open the feed menu")
+		t.Fatal("the Library plus button should open the feed menu")
 	}
 	actions := addMenu.Actions()
 	if len(actions) != 2 || actions[0].UnsafePointer() != s.subscribe.DefaultAction().UnsafePointer() || actions[1].Text() != "Manage Feeds..." {
-		t.Fatal("the toolbar menu should share the Subscribe and Manage Feeds actions")
+		t.Fatal("the Library menu should share the Subscribe and Manage Feeds actions")
 	}
 	contextMenu := func(key string) *qt.QMenu {
 		t.Helper()

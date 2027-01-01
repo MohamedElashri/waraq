@@ -68,7 +68,8 @@ when leaving an article**.
 Open **Settings** with **Ctrl+,**. Appearance includes 10 light and 10 dark
 theme presets, interface font and size, accent color, and workspace layout.
 Choose **Configure Toolbar** in Appearance or right-click the toolbar to
-set its width, reorder its commands, and choose which controls to show.
+set its width, reorder its commands, and choose which controls to show,
+including the Add Feeds control in the Library.
 Reading controls article typography, alignment, details, and link behavior.
 You can also prefer saved Reader View text when it is available. Use **Sync & Offline** to choose a
 refresh interval and notification threshold per account, and **Shortcuts**
@@ -79,7 +80,7 @@ Read and star changes are saved locally right away. Waraq waits one minute
 from each change before uploading it, even with **Sync Now**. Reverse it during that
 minute or open **Pending Changes** to cancel unsent edits, including automatic reads.
 
-Choose **+ > Subscribe to Feed...** near the left end of the top toolbar. Enter
+Choose **+ > Subscribe to Feed...** at the top right of the Library pane. Enter
 the feed URL, or paste a public HTTPS website and choose **Preview** to find its
 advertised feeds. From a terminal, `waraq --subscribe https://example.org/feed.xml`
 opens the same dialog with the URL filled in. Right-click a subscribed feed and

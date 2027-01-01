@@ -126,6 +126,7 @@ func (s *shell) restoreWorkspace(v store.View) {
 }
 
 func (s *shell) paneTabOrder() {
+	qt.QWidget_SetTabOrder(s.subscribe.QWidget, s.tree.QWidget)
 	qt.QWidget_SetTabOrder(s.tree.QWidget, s.search.QWidget)
 	qt.QWidget_SetTabOrder(s.search.QWidget, s.list.QWidget)
 	qt.QWidget_SetTabOrder(s.list.QWidget, s.media.button.QWidget)

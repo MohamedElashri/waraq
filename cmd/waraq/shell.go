@@ -53,6 +53,7 @@ type shell struct {
 	feedDropTarget                 string
 	labels                         articleLabelsState
 	subscribe                      *qt.QToolButton
+	libraryHeader                  *qt.QWidget
 	search                         *qt.QLineEdit
 	searchOptions                  *qt.QMenu
 	searchIcon                     *qt.QAction
@@ -264,6 +265,7 @@ func (s *shell) sidebar() {
 	tree.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
 	styleScrollBar(tree.VerticalScrollBar())
 	tree.SetFrameShape(qt.QFrame__NoFrame)
+	s.setupLibraryHeader(layout, unit)
 	layout.AddWidget(tree.QWidget)
 
 	s.populateTree(nil)

@@ -20,7 +20,7 @@ func checkToolbarDialog(t *testing.T) {
 	var gotOptions toolbarOptions
 	open := func() *qt.QDialog {
 		t.Helper()
-		options := toolbarOptions{compact: true, widthPercent: 75, hiddenControls: []string{"images"}}
+		options := toolbarOptions{compact: true, widthPercent: 75, hiddenControls: []string{"images", "subscribe"}}
 		d := configureToolbar(parent, current, defaults, options, func(choices []toolbarChoice, options toolbarOptions) {
 			got, gotOptions = choices, options
 		})
@@ -67,7 +67,7 @@ func checkToolbarDialog(t *testing.T) {
 	key(qt.Key_Space)
 	d.Accept()
 	events()
-	if gotOptions.compact || gotOptions.widthPercent != 70 || !slices.Equal(gotOptions.hiddenControls, []string{"library", "images"}) ||
+	if gotOptions.compact || gotOptions.widthPercent != 70 || !slices.Equal(gotOptions.hiddenControls, []string{"library", "images", "subscribe"}) ||
 		!slices.Equal(got, []toolbarChoice{{"read", "Mark Read", true}, {"star", "Star", true}}) || current[0].id != "star" {
 		t.Fatalf("unexpected toolbar draft %+v, options %+v", got, gotOptions)
 	}

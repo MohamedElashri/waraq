@@ -26,6 +26,25 @@ func (s *shell) sourceKey() string {
 	return ""
 }
 
+func (s *shell) setupLibraryHeader(layout *qt.QVBoxLayout, unit int) {
+	s.libraryHeader = qt.NewQWidget(s.libraryPane)
+	line := qt.NewQHBoxLayout(s.libraryHeader)
+	line.SetContentsMargins(unit/2, 0, unit/4, 0)
+	label := qt.NewQLabel3("Library")
+	heading(label)
+	line.AddWidget(label.QWidget)
+	line.AddStretch()
+
+	s.subscribe = s.actionTool("Subscribe to Feed...", "Add or manage feeds", s.symbol("list-add"), func() {
+		s.manageFeeds("", true)
+	})
+	s.subscribe.DefaultAction().SetEnabled(false)
+	s.subscribe.SetAccessibleName("Add or manage feeds")
+	s.subscribe.SetToolButtonStyle(qt.ToolButtonIconOnly)
+	line.AddWidget(s.subscribe.QWidget)
+	layout.AddWidget(s.libraryHeader)
+}
+
 func (s *shell) subscriptionCommands(account *qt.QMenu) {
 	add := s.subscribe.DefaultAction()
 	account.AddAction(add)

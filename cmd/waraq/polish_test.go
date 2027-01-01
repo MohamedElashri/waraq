@@ -42,18 +42,18 @@ func checkReadingControls(t *testing.T) {
 	if !slices.Equal(s.toolbarChoices(old), tools.defaults) || s.larger.IsVisible() || s.previous.IsVisible() || !s.larger.DefaultAction().IsEnabled() {
 		t.Fatal("previous defaults did not adopt the reduced toolbar")
 	}
-	previousDefault := store.Workspace{ToolbarMigrated: true}
-	for _, choice := range tools.defaults[1:] {
+	previousDefault := store.Workspace{ToolbarMigrated: true, ToolbarOrder: []string{"subscribe"}}
+	for _, choice := range tools.defaults {
 		previousDefault.ToolbarOrder = append(previousDefault.ToolbarOrder, choice.id)
 		if choice.hidden {
 			previousDefault.HiddenTools = append(previousDefault.HiddenTools, choice.id)
 		}
 	}
-	if got := s.toolbarChoices(previousDefault); !slices.Equal(got, tools.defaults) || got[0].id != "subscribe" {
-		t.Fatal("the previous default toolbar did not gain Subscribe at the start")
+	if got := s.toolbarChoices(previousDefault); !slices.Equal(got, tools.defaults) {
+		t.Fatal("the previous toolbar default did not drop its Subscribe slot")
 	}
 	old.HiddenTools = []string{"star"}
-	wantOrder := append(slices.Clone(old.ToolbarOrder), "subscribe")
+	wantOrder := slices.Clone(old.ToolbarOrder)
 	custom := s.toolbarChoices(old)
 	s.applyToolbar(custom, false)
 	events()

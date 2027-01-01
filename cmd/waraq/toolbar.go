@@ -187,10 +187,6 @@ func (s *shell) toolbarChoices(w store.Workspace) []toolbarChoice {
 			seen[id] = true
 		}
 	}
-	// An existing default layout gains Subscribe beside the Library toggle.
-	if slices.Equal(choices, s.tools.defaults[1:]) {
-		return slices.Clone(s.tools.defaults)
-	}
 	for _, choice := range s.tools.defaults {
 		if !seen[choice.id] {
 			choices = append(choices, choice)
@@ -201,10 +197,20 @@ func (s *shell) toolbarChoices(w store.Workspace) []toolbarChoice {
 
 func (s *shell) applyToolbar(choices []toolbarChoice, compact bool) {
 	w, t := &s.workspace, &s.tools
+	legacyHideSubscribe := slices.Contains(w.HiddenTools, "subscribe")
 	w.ToolbarOrder, w.HiddenTools = nil, nil
 	w.CompactToolbar = compact
 	w.ToolbarMigrated = true
 	t.aligned = slices.Equal(choices, t.defaults)
+	if legacyHideSubscribe && !slices.Contains(w.HiddenToolbarControls, "subscribe") {
+		hidden := w.HiddenToolbarControls
+		if hidden == nil {
+			// Hiding Subscribe made the old toolbar custom by default.
+			hidden = []string{"library", "share"}
+		}
+		w.HiddenToolbarControls = append(slices.Clone(hidden), "subscribe")
+	}
+	s.libraryHeader.SetVisible(!slices.Contains(w.HiddenToolbarControls, "subscribe"))
 	t.timelineStart.SetVisible(t.aligned)
 	t.readerStart.SetVisible(t.aligned)
 	var previous *qt.QWidget
@@ -239,7 +245,7 @@ func (s *shell) applyToolbar(choices []toolbarChoice, compact bool) {
 
 func (s *shell) iconOnly(slot toolbarSlot, wide bool) bool {
 	switch slot.id {
-	case "subscribe", "back", "forward", "previous", "next", "smaller", "larger":
+	case "back", "forward", "previous", "next", "smaller", "larger":
 		return true
 	case "read", "star", "mode", "reader", "sync":
 		return s.tools.aligned || !wide
@@ -366,7 +372,10 @@ func (s *shell) fitToolbar() {
 	previous := ""
 	var shown []toolbarSlot
 	for _, id := range w.ToolbarOrder {
-		slot := t.slots[id]
+		slot, ok := t.slots[id]
+		if !ok {
+			continue
+		}
 		b := slot.button
 		visible := !slices.Contains(w.HiddenTools, id)
 		if t.aligned && page != compactOff {

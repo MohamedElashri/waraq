@@ -42,11 +42,22 @@ func checkReadingControls(t *testing.T) {
 	if !slices.Equal(s.toolbarChoices(old), tools.defaults) || s.larger.IsVisible() || s.previous.IsVisible() || !s.larger.DefaultAction().IsEnabled() {
 		t.Fatal("previous defaults did not adopt the reduced toolbar")
 	}
+	previousDefault := store.Workspace{ToolbarMigrated: true}
+	for _, choice := range tools.defaults[1:] {
+		previousDefault.ToolbarOrder = append(previousDefault.ToolbarOrder, choice.id)
+		if choice.hidden {
+			previousDefault.HiddenTools = append(previousDefault.HiddenTools, choice.id)
+		}
+	}
+	if got := s.toolbarChoices(previousDefault); !slices.Equal(got, tools.defaults) || got[0].id != "subscribe" {
+		t.Fatal("the previous default toolbar did not gain Subscribe at the start")
+	}
 	old.HiddenTools = []string{"star"}
+	wantOrder := append(slices.Clone(old.ToolbarOrder), "subscribe")
 	custom := s.toolbarChoices(old)
 	s.applyToolbar(custom, false)
 	events()
-	if s.star.IsVisible() || !s.larger.IsVisible() || !s.previous.IsVisible() || !slices.Equal(s.workspace.ToolbarOrder, old.ToolbarOrder) || !s.listPane.IsAncestorOf(s.heading.QWidget) {
+	if s.star.IsVisible() || !s.larger.IsVisible() || !s.previous.IsVisible() || !slices.Equal(s.workspace.ToolbarOrder, wantOrder) || !s.listPane.IsAncestorOf(s.heading.QWidget) {
 		t.Fatal("custom toolbar did not retain order, buttons and local heading")
 	}
 	// Re-enable Star to recreate the exact Phase 12 defaults deliberately.
@@ -56,7 +67,7 @@ func checkReadingControls(t *testing.T) {
 	s.applyToolbar(custom, false)
 	s.restoreWorkspace(s.currentView())
 	events()
-	if !slices.Equal(s.workspace.ToolbarOrder, old.ToolbarOrder) || len(s.workspace.HiddenTools) != 0 || !s.star.IsVisible() || !s.larger.IsVisible() {
+	if !slices.Equal(s.workspace.ToolbarOrder, wantOrder) || len(s.workspace.HiddenTools) != 0 || !s.star.IsVisible() || !s.larger.IsVisible() {
 		t.Fatal("explicitly restoring every toolbar command was mistaken for a legacy default")
 	}
 	s.applyToolbar(tools.defaults, false)

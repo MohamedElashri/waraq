@@ -73,6 +73,7 @@ func articles(subs []freshrss.Subscription, rows []store.Article) []article {
 func (s *shell) connected(next *session) {
 	// Restore reading positions only after Qt knows the viewport sizes.
 	s.Show()
+	s.subscribe.DefaultAction().SetEnabled(next.client != nil)
 	retrySync := false
 	if s.session != nil && s.session.client != nil {
 		retrySync = errors.Is(s.session.syncFailure, freshrss.ErrAuth)
@@ -188,6 +189,7 @@ func (s *shell) stopExpiredRequests(err error) {
 	if !errors.Is(err, freshrss.ErrAuth) {
 		return
 	}
+	s.subscribe.DefaultAction().SetEnabled(false)
 	s.cancelFeedIcons()
 	s.stopPreparation()
 	s.full.page.stop()
@@ -227,6 +229,7 @@ func (s *shell) accountAction() {
 	s.cancelRequests()
 	s.later = nil
 	s.session = nil
+	s.subscribe.DefaultAction().SetEnabled(false)
 	s.pendingStatus()
 	s.autoConnect.SetChecked(false)
 	s.autoConnect.SetEnabled(false)

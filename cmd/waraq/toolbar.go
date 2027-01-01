@@ -251,7 +251,33 @@ func (s *shell) fitToolbar() {
 	// Hiding a QWidgetAction also disables its widget. Keep button state
 	// tied to the command, even when it only appears in a menu.
 	defer func() {
-		t.bar.Layout().Activate()
+		layout := t.bar.Layout()
+		layout.Activate()
+		if s.compactPage != compactOff && t.bar.MaximumWidth() < s.Width() && t.bar.IsVisible() {
+			// A toolbar can move an action to overflow even though its action
+			// is visible. Check the actual geometry after the native layout.
+			s.Layout().Activate()
+			layout.Activate()
+			missingWidth := func(action *qt.QAction, widget *qt.QWidget) int {
+				if !action.IsVisible() {
+					return 0
+				}
+				bounds := t.bar.ActionGeometry(action)
+				if widget.IsVisible() && bounds.Width() > 0 && bounds.Right() < t.bar.Width() {
+					return 0
+				}
+				return widget.SizeHint().Width() + max(0, layout.Spacing())
+			}
+			missing := missingWidth(t.menuSlot, t.menu.QWidget) +
+				missingWidth(t.compactNavSlot, t.compactNav.QWidget) +
+				missingWidth(t.search, s.search.QWidget)
+			if missing > 0 {
+				minimum := max(t.bar.SizeHint().Width(), t.bar.MaximumWidth()+missing)
+				t.bar.SetMaximumWidth(min(s.Width(), minimum))
+				s.Layout().Activate()
+				layout.Activate()
+			}
+		}
 		t.bar.WidgetForAction(t.share).SetEnabled(s.share.MenuAction().IsEnabled())
 		s.account.SetEnabled(s.account.DefaultAction().IsEnabled())
 		s.pictures.button.SetEnabled(s.pictures.load.IsEnabled())

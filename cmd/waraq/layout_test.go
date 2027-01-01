@@ -294,7 +294,8 @@ func checkCompactToolbarWidth(t *testing.T) {
 		if s.compactPage != page || bar.Width() >= s.Width() ||
 			!s.tools.compactNav.IsVisible() || !s.tools.menu.IsVisible() ||
 			s.search.IsVisible() != (page == compactTimeline) {
-			t.Fatalf("compact toolbar on page %d did not keep its required controls visible (toolbar %dpx)", page, bar.Width())
+			t.Fatalf("compact toolbar page %d/%d at %d/%dpx: navigation visible=%v, search visible=%v, menu visible=%v",
+				page, s.compactPage, bar.Width(), s.Width(), s.tools.compactNav.IsVisible(), s.search.IsVisible(), s.tools.menu.IsVisible())
 		}
 		for _, action := range []*qt.QAction{s.tools.compactNavSlot, s.tools.menuSlot} {
 			bounds := bar.ActionGeometry(action)

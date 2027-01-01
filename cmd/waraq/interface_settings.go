@@ -37,9 +37,7 @@ func accentHue(value string) (int, bool) {
 }
 
 func (s *shell) interfaceSettings(form *qt.QFormLayout, changed func()) func(store.Appearance) store.Appearance {
-	font := settingsChoice(form, "Interface &font", append([]string{"Desktop default"}, qt.QFontDatabase_Families()...), "")
-	font.SetSizeAdjustPolicy(qt.QComboBox__AdjustToMinimumContentsLengthWithIcon)
-	font.SetMinimumContentsLength(16)
+	font := settingsFontChoice(form, "Interface &font", "Desktop default")
 	font.SetCurrentIndex(max(0, font.FindText(s.appearance.InterfaceFont)))
 
 	size := qt.NewQSpinBox2()

@@ -33,6 +33,7 @@ type session struct {
 	syncing                 *refresh
 	editing                 bool
 	syncFailure             error
+	reauthTried             bool
 }
 
 func cacheItems(items []freshrss.Item) []store.Article {
@@ -72,6 +73,7 @@ func articles(subs []freshrss.Subscription, rows []store.Article) []article {
 func (s *shell) connected(next *session) {
 	// Restore reading positions only after Qt knows the viewport sizes.
 	s.Show()
+	s.subscribe.DefaultAction().SetEnabled(next.client != nil)
 	retrySync := false
 	if s.session != nil && s.session.client != nil {
 		retrySync = errors.Is(s.session.syncFailure, freshrss.ErrAuth)
@@ -187,6 +189,7 @@ func (s *shell) stopExpiredRequests(err error) {
 	if !errors.Is(err, freshrss.ErrAuth) {
 		return
 	}
+	s.subscribe.DefaultAction().SetEnabled(false)
 	s.cancelFeedIcons()
 	s.stopPreparation()
 	s.full.page.stop()
@@ -226,6 +229,7 @@ func (s *shell) accountAction() {
 	s.cancelRequests()
 	s.later = nil
 	s.session = nil
+	s.subscribe.DefaultAction().SetEnabled(false)
 	s.pendingStatus()
 	s.autoConnect.SetChecked(false)
 	s.autoConnect.SetEnabled(false)
@@ -265,7 +269,7 @@ func (s *shell) enqueue(edits []store.Edit, changed map[string]bool) {
 
 func (s *shell) loadOrRetry() {
 	c := s.session
-	if c.client == nil || errors.Is(c.failure, freshrss.ErrAuth) {
+	if !c.canLoadRemote() {
 		s.showLogin()
 		return
 	}
@@ -309,14 +313,26 @@ func (s *shell) runNext() {
 		return
 	}
 	s.syncButton.DefaultAction().SetEnabled(false)
-	if c.editing || c.busy || c.failure != nil || (c.syncing != nil && c.syncing.saving) {
+	if c.editing || c.busy || (c.syncing != nil && c.syncing.saving) {
 		return
 	}
-	if errors.Is(c.syncFailure, freshrss.ErrAuth) {
-		c.failure = c.syncFailure
-		s.setStatus("Session expired.", true)
-		s.setRefreshCommand("Sign in again", "Sign in again (Ctrl+R)")
-		s.refresh.DefaultAction().SetEnabled(true)
+	if !c.canLoadRemote() {
+		// A refresh and an upload can overlap. Wait for both before replacing
+		// the client so their results belong to the same sign-in.
+		if c.syncing == nil {
+			if errors.Is(c.syncFailure, freshrss.ErrAuth) {
+				c.failure = c.syncFailure
+			}
+			s.reconnectSaved()
+			if s.stopConnect == nil {
+				s.setStatus("Session expired.", true)
+				s.setRefreshCommand("Sign in again", "Sign in again (Ctrl+R)")
+				s.refresh.DefaultAction().SetEnabled(true)
+			}
+		}
+		return
+	}
+	if c.failure != nil {
 		return
 	}
 	if len(c.pending) > 0 {
@@ -347,6 +363,9 @@ func (s *shell) runNext() {
 	}
 	s.syncButton.DefaultAction().SetEnabled(true)
 	s.syncButton.DefaultAction().SetText("Sync now")
+	if c.syncFailure == nil {
+		c.reauthTried = false
+	}
 	if c.syncFailure != nil {
 		s.setStatus("Sync failed. Cached articles available.", true)
 		s.syncButton.DefaultAction().SetText("Retry sync")
@@ -381,15 +400,14 @@ func (s *shell) upload(c *session, action store.Edit) {
 		if err != nil {
 			c.failure = err
 			s.stopExpiredRequests(err)
-			s.refresh.DefaultAction().SetEnabled(c.syncing == nil)
-			s.syncButton.DefaultAction().SetEnabled(c.syncing == nil && !errors.Is(err, freshrss.ErrAuth))
-			if errors.Is(err, freshrss.ErrAuth) {
-				s.setStatus("Session expired.", true)
-				s.setRefreshCommand("Sign in again", "Sign in again (Ctrl+R)")
-			} else {
-				s.setStatus("Saved locally. Upload failed.", true)
-				s.setRefreshCommand("Retry", "Retry uploading changes (Ctrl+R)")
+			if !c.canLoadRemote() {
+				s.runNext()
+				return
 			}
+			s.refresh.DefaultAction().SetEnabled(c.syncing == nil)
+			s.syncButton.DefaultAction().SetEnabled(c.syncing == nil)
+			s.setStatus("Saved locally. Upload failed.", true)
+			s.setRefreshCommand("Retry", "Retry uploading changes (Ctrl+R)")
 			return
 		}
 		// A later edit may have replaced this revision during the request.

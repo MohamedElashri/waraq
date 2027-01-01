@@ -54,9 +54,10 @@ Open **Waraq** from the desktop menu or run `~/.local/bin/waraq`. Choose
 **Try Demo** to explore the reader without an account.
 
 To sign in, enable API access in FreshRSS and enter your server URL, username
-and **API password**. Save your sign-in in the desktop keyring to use
-**Settings > Sync & Offline > Reconnect on startup**. Otherwise Waraq starts offline. The local
-article cache is unencrypted.
+and **API password**. Save your sign-in in the desktop keyring and enable
+**Settings > Sync & Offline > Reconnect automatically** to connect at startup
+and try signing in again if FreshRSS rejects an active session. By default,
+Waraq starts offline. The local article cache is unencrypted.
 
 An article stays unread while you read it. Waraq marks it read when you
 move to another article or leave the view. Previews, closing Waraq and
@@ -76,6 +77,10 @@ to edit key bindings or restore the defaults.
 Read and star changes are saved locally right away. Waraq waits one minute
 from each change before uploading it, even with **Sync Now**. Reverse it during that
 minute or open **Pending Changes** to cancel unsent edits, including automatic reads.
+
+Choose **+ > Subscribe to Feed...** near the left end of the top toolbar and enter
+the feed URL. Right-click a subscribed feed and choose **Unsubscribe...**
+to remove it. Both commands are also available in the **Account** menu.
 
 Waraq downloads all available articles in the background by default. Choose
 **Article History** at sign-in or under **Settings > Sync & Offline** to limit read history

@@ -57,7 +57,9 @@ func TestReader(t *testing.T) {
 	checkConnection(t)
 	checkHistoryDownload(t)
 	checkReconnectFlags(t)
+	checkSubscriptionActions(t)
 	checkAutomaticReconnect(t)
+	checkActiveReconnect(t)
 	checkOffline(t)
 	checkSync(t)
 }

@@ -58,6 +58,27 @@ func checkSettings(t *testing.T) {
 		w := widget("QComboBox", name)
 		qt.UnsafeNewQComboBox(w.UnsafePointer()).SetCurrentText(value)
 	}
+	chooseFont := func(name string) string {
+		t.Helper()
+		box := qt.UnsafeNewQComboBox(widget("QComboBox", name).UnsafePointer())
+		box.SetFocus()
+		box.ShowPopup()
+		defer box.HidePopup()
+		qt.QCoreApplication_ProcessEvents()
+		view := box.View()
+		if !view.IsVisible() || (box.Count() > box.MaxVisibleItems() && !view.VerticalScrollBar().IsVisible()) {
+			t.Fatalf("%s did not open a scrollable font list", name)
+		}
+		for _, key := range []qt.Key{qt.Key_Down, qt.Key_Return} {
+			e := qt.NewQKeyEvent(qt.QEvent__KeyPress, int(key), qt.NoModifier)
+			qt.QCoreApplication_SendEvent(view.QObject, e.QEvent)
+			e.Delete()
+		}
+		if box.CurrentIndex() != 1 || view.IsVisible() {
+			t.Fatalf("could not select a font by keyboard in %s", name)
+		}
+		return box.CurrentText()
+	}
 	toggle := func(name string) {
 		t.Helper()
 		w := widget("QCheckBox", name)
@@ -87,9 +108,11 @@ func checkSettings(t *testing.T) {
 	const selectedTheme = "Midnight"
 	choose("App theme", selectedTheme)
 	choose("Accent color", "Amber")
+	interfaceFont := chooseFont("Interface font")
 	spin("Interface size", 16)
 	choose("Workspace layout", "Library on right")
 	category.SetCurrentRow(1)
+	readingFont := chooseFont("Font")
 	spin("Text size", 17)
 	choose("Text alignment", "Justified")
 	choose("Default article view", "Prefer saved Reader View")
@@ -109,6 +132,7 @@ func checkSettings(t *testing.T) {
 	}
 	buttons.Button(qt.QDialogButtonBox__Apply).Click()
 	if s.appearance.Theme != selectedTheme || s.appearance.FontSize != 17 || s.appearance.AccentColor != "amber" ||
+		s.appearance.InterfaceFont != interfaceFont || s.appearance.FontFamily != readingFont ||
 		s.appearance.InterfaceSize != 16 || s.appearance.TextAlignment != "justify" ||
 		s.appearance.DefaultReaderView != savedReaderView || s.appearance.LinkAction != copyReaderLink ||
 		!s.appearance.HideArticleDetails || s.syncMinutes != 5 || s.notificationMin != 3 || s.workspace.Layout != mirrored ||

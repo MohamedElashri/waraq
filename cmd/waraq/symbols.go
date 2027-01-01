@@ -33,7 +33,11 @@ func (s *shell) symbol(name string) *qt.QIcon {
 	// a missing symbolic name. Tinting that would make a solid block.
 	useTheme := system.Name() == name+"-symbolic" && name != "starred" && name != "folder"
 	for _, size := range []int{16, 22, 32, 48, 64} {
-		pix := qt.NewQPixmap2(size, size)
+		width := size
+		if name == "list-add-menu" {
+			width = size * 3 / 2
+		}
+		pix := qt.NewQPixmap2(width, size)
 		clear := qt.NewQColor2(qt.Transparent)
 		pix.FillWithFillColor(clear)
 		clear.Delete()
@@ -82,6 +86,13 @@ func drawSymbol(p *qt.QPainter, name string) {
 		p.DrawPath(line)
 	}
 	switch name {
+	case "list-add":
+		path(3, 12, 21, 12)
+		path(12, 3, 12, 21)
+	case "list-add-menu":
+		path(2, 12, 18, 12)
+		path(10, 4, 10, 20)
+		path(23, 10, 28, 15, 33, 10)
 	case "sidebar-show":
 		p.DrawRoundedRect2(2, 4, 20, 16, 2, 2)
 		path(9, 4, 9, 20)
@@ -170,6 +181,7 @@ func (s *shell) refreshSymbols() {
 	s.tools.menu.SetIcon(s.symbol("application-menu"))
 	s.tools.options.SetIcon(s.symbol("view-list-details"))
 	s.showLibraryAction.SetIcon(s.symbol("sidebar-show"))
+	s.subscribe.DefaultAction().SetIcon(s.symbol("list-add"))
 	s.searchIcon.SetIcon(s.symbol("edit-find"))
 	s.unreadOnly.SetIcon(s.symbol("view-filter"))
 	s.nextUnread.DefaultAction().SetIcon(s.symbol("go-next-skip"))

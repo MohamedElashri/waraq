@@ -155,6 +155,10 @@ func (s *shell) toolbarChoices(w store.Workspace) []toolbarChoice {
 			seen[id] = true
 		}
 	}
+	// An existing default layout gains Subscribe beside the Library toggle.
+	if slices.Equal(choices, s.tools.defaults[1:]) {
+		return slices.Clone(s.tools.defaults)
+	}
 	for _, choice := range s.tools.defaults {
 		if !seen[choice.id] {
 			choices = append(choices, choice)
@@ -192,7 +196,7 @@ func (s *shell) applyToolbar(choices []toolbarChoice, compact bool) {
 
 func (s *shell) iconOnly(slot toolbarSlot, wide bool) bool {
 	switch slot.id {
-	case "back", "forward", "previous", "next", "smaller", "larger":
+	case "subscribe", "back", "forward", "previous", "next", "smaller", "larger":
 		return true
 	case "read", "star", "mode", "reader", "sync":
 		return s.tools.aligned || !wide

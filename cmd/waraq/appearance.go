@@ -22,9 +22,7 @@ func (s *shell) readerSettings(page *qt.QVBoxLayout, theme *qt.QComboBox, unit i
 	tabs.AddTab(behaviorPanel, "Article behavior")
 
 	form := settingsForm(textLayout, unit)
-	family := settingsChoice(form, "&Font", append([]string{"System default"}, qt.QFontDatabase_Families()...), "")
-	family.SetSizeAdjustPolicy(qt.QComboBox__AdjustToMinimumContentsLengthWithIcon)
-	family.SetMinimumContentsLength(16)
+	family := settingsFontChoice(form, "&Font", "System default")
 	size := qt.NewQSpinBox2()
 	size.SetRange(10, 22)
 	size.SetSuffix(" pt")

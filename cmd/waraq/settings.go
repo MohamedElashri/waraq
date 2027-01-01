@@ -113,7 +113,7 @@ func (s *shell) showSettings() {
 
 	syncPage := page("Sync & Offline", "folder-sync")
 	sync := settingsForm(syncPage, unit)
-	start := settingsCheck(sync, "Reconnect on &startup", s.autoConnect.IsChecked())
+	start := settingsCheck(sync, "Reconnect &automatically", s.autoConnect.IsChecked())
 	start.SetEnabled(s.autoConnect.IsEnabled())
 	start.SetToolTip(s.autoConnect.ToolTip())
 	notify := settingsCheck(sync, "Show &notifications for new articles", s.notify.IsChecked())
@@ -255,20 +255,8 @@ func settingsThemeChoice(form *qt.QFormLayout, selected string) *qt.QComboBox {
 	box.InsertItem(lightStart, "Light themes")
 	model.Item(lightStart).SetFlags(qt.NoItemFlags)
 
-	// Some desktop styles open long menus with hover-to-scroll arrows.
-	// Keep the theme choices in a bounded list with a scrollbar.
-	style := qt.NewQProxyStyle2(box.Style().ObjectName())
-	style.SetParent(box.QObject)
-	style.OnStyleHint(func(base func(qt.QStyle__StyleHint, *qt.QStyleOption, *qt.QWidget, *qt.QStyleHintReturn) int,
-		hint qt.QStyle__StyleHint, option *qt.QStyleOption, widget *qt.QWidget, result *qt.QStyleHintReturn) int {
-		if hint == qt.QStyle__SH_ComboBox_Popup {
-			return 0
-		}
-		return base(hint, option, widget, result)
-	})
-	box.SetStyle(style.QStyle)
+	useBoundedSettingsPopup(box)
 	view := box.View()
-	view.SetVerticalScrollBarPolicy(qt.ScrollBarAsNeeded)
 	box.SetMaxVisibleItems(14)
 	delegate := qt.NewQStyledItemDelegate2(view.QObject)
 	delegate.OnInitStyleOption(func(base func(*qt.QStyleOptionViewItem, *qt.QModelIndex), option *qt.QStyleOptionViewItem, index *qt.QModelIndex) {
@@ -284,6 +272,31 @@ func settingsThemeChoice(form *qt.QFormLayout, selected string) *qt.QComboBox {
 	})
 	view.SetItemDelegate(delegate.QAbstractItemDelegate)
 	return box
+}
+
+func settingsFontChoice(form *qt.QFormLayout, label, defaultLabel string) *qt.QComboBox {
+	box := settingsChoice(form, label, append([]string{defaultLabel}, qt.QFontDatabase_Families()...), "")
+	box.SetSizeAdjustPolicy(qt.QComboBox__AdjustToMinimumContentsLengthWithIcon)
+	box.SetMinimumContentsLength(16)
+
+	useBoundedSettingsPopup(box)
+	return box
+}
+
+// Menu-style popups ignore the row limit and scroll when the pointer rests
+// on an arrow. Keep long option lists in a bounded popup with a scrollbar.
+func useBoundedSettingsPopup(box *qt.QComboBox) {
+	style := qt.NewQProxyStyle2(box.Style().ObjectName())
+	style.SetParent(box.QObject)
+	style.OnStyleHint(func(base func(qt.QStyle__StyleHint, *qt.QStyleOption, *qt.QWidget, *qt.QStyleHintReturn) int,
+		hint qt.QStyle__StyleHint, option *qt.QStyleOption, widget *qt.QWidget, result *qt.QStyleHintReturn) int {
+		if hint == qt.QStyle__SH_ComboBox_Popup {
+			return 0
+		}
+		return base(hint, option, widget, result)
+	})
+	box.SetStyle(style.QStyle)
+	box.View().SetVerticalScrollBarPolicy(qt.ScrollBarAsNeeded)
 }
 
 func settingsCheck(form *qt.QFormLayout, label string, checked bool) *qt.QCheckBox {

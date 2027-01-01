@@ -39,10 +39,10 @@ func (s *shell) accountMenu() {
 	account.AddSeparator()
 	s.subscriptionCommands(account)
 	account.AddAction(s.pendingButton.DefaultAction())
-	s.autoConnect = qt.NewQAction5("Reconnect on Startup", account.QObject)
+	s.autoConnect = qt.NewQAction5("Reconnect Automatically", account.QObject)
 	s.autoConnect.SetCheckable(true)
 	s.autoConnect.SetEnabled(false)
-	s.autoConnect.SetToolTip("Use the saved desktop keyring sign-in for this account")
+	s.autoConnect.SetToolTip("Use the saved desktop keyring sign-in at startup or when FreshRSS rejects the session")
 	s.retryConnect = qt.NewQTimer2(s.QObject)
 	s.retryConnect.SetSingleShot(true)
 	s.retryConnect.OnTimeout(s.reconnectSaved)
@@ -53,6 +53,8 @@ func (s *shell) accountMenu() {
 			s.stopReconnect()
 			if s.session != nil && s.session.client == nil {
 				s.offlineStatus(len(s.items))
+			} else if s.session != nil && !s.session.canLoadRemote() {
+				s.runNext()
 			}
 		}
 	})

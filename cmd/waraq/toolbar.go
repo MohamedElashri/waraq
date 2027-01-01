@@ -290,6 +290,11 @@ func (s *shell) fitToolbar() {
 		pinned := t.menu.SizeHint().Width() + margins.Left() + margins.Right() + spacing
 		if t.search.IsVisible() {
 			searchWidth = max(searchWidth, s.search.MinimumSizeHint().Width())
+			if t.compactNavSlot.IsVisible() {
+				// Compact timelines pin a text button beside Search. Reserve
+				// the preferred search width so Qt keeps Menu out of overflow.
+				searchWidth = max(searchWidth, s.search.SizeHint().Width())
+			}
 			pinned += searchWidth + spacing
 		}
 		if t.compactNavSlot.IsVisible() {

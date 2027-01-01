@@ -37,6 +37,7 @@ func TestReader(t *testing.T) {
 	checkToolbarDialog(t)
 	checkWorkspace(t)
 	checkCompactWorkspace(t)
+	checkCompactToolbarWidth(t)
 	checkTimelineEmptyActions(t)
 	checkReadingControls(t)
 	checkPreview(t)

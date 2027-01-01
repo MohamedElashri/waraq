@@ -271,3 +271,43 @@ func checkPaneReflow(t *testing.T) {
 	check("zoom")
 	s.Close()
 }
+
+func checkCompactToolbarWidth(t *testing.T) {
+	t.Helper()
+	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Resize(1200, 780)
+	s.Show()
+	events := qt.QCoreApplication_ProcessEvents
+	events()
+
+	s.workspace.ToolbarWidthPercent = minToolbarWidthPercent
+	s.fitToolbar()
+	events()
+	s.Resize(610, 700)
+	events()
+
+	for _, page := range []compactPage{compactTimeline, compactLibrary, compactReader} {
+		s.showCompactPage(page)
+		events()
+		bar := s.tools.bar
+		if s.compactPage != page || bar.Width() >= s.Width() ||
+			!s.tools.compactNav.IsVisible() || !s.tools.menu.IsVisible() ||
+			s.search.IsVisible() != (page == compactTimeline) {
+			t.Fatalf("compact toolbar on page %d did not keep its required controls visible (toolbar %dpx)", page, bar.Width())
+		}
+		for _, action := range []*qt.QAction{s.tools.compactNavSlot, s.tools.menuSlot} {
+			bounds := bar.ActionGeometry(action)
+			if bounds.Width() == 0 || bounds.Right() >= bar.Width() {
+				t.Fatalf("compact toolbar clipped a required control on page %d", page)
+			}
+		}
+	}
+
+	s.workspace.ToolbarWidthPercent = 100
+	s.fitToolbar()
+	events()
+	if s.tools.bar.Width() != s.Width() {
+		t.Fatal("restoring full-width toolbar left its old maximum")
+	}
+}

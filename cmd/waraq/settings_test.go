@@ -112,7 +112,8 @@ func checkSettings(t *testing.T) {
 	spin("Interface size", 16)
 	choose("Workspace layout", "Library on right")
 	category.SetCurrentRow(1)
-	readingFont := chooseFont("Font")
+	readingFont := chooseFont("Latin font")
+	arabicFont := chooseFont("Arabic font")
 	spin("Text size", 17)
 	choose("Text alignment", "Justified")
 	choose("Default article view", "Prefer saved Reader View")
@@ -133,6 +134,7 @@ func checkSettings(t *testing.T) {
 	buttons.Button(qt.QDialogButtonBox__Apply).Click()
 	if s.appearance.Theme != selectedTheme || s.appearance.FontSize != 17 || s.appearance.AccentColor != "amber" ||
 		s.appearance.InterfaceFont != interfaceFont || s.appearance.FontFamily != readingFont ||
+		s.appearance.ArabicFontFamily != arabicFont ||
 		s.appearance.InterfaceSize != 16 || s.appearance.TextAlignment != "justify" ||
 		s.appearance.DefaultReaderView != savedReaderView || s.appearance.LinkAction != copyReaderLink ||
 		!s.appearance.HideArticleDetails || s.syncMinutes != 5 || s.notificationMin != 3 || s.workspace.Layout != mirrored ||

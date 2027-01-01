@@ -42,6 +42,9 @@ func (s *shell) applyAppearance(a store.Appearance) {
 	if a.FontFamily != "" && !qt.QFontDatabase_HasFamily(a.FontFamily) {
 		a.FontFamily = ""
 	}
+	if a.ArabicFontFamily != "" && !slices.Contains(qt.QFontDatabase_WritingSystemsWithFamily(a.ArabicFontFamily), qt.QFontDatabase__Arabic) {
+		a.ArabicFontFamily = ""
+	}
 	if a.InterfaceFont != "" && !qt.QFontDatabase_HasFamily(a.InterfaceFont) {
 		a.InterfaceFont = ""
 	}

@@ -47,6 +47,7 @@ type Edit struct {
 // Appearance is embedded so existing layout JSON keeps its FontSize key.
 type Appearance struct {
 	FontFamily, Theme                            string
+	ArabicFontFamily                             string `json:",omitempty"`
 	FontSize                                     int
 	LineSpacing, ParagraphSpacing, ColumnWidth   string
 	InterfaceFont, AccentColor                   string `json:",omitempty"`

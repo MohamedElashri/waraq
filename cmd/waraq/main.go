@@ -102,6 +102,7 @@ func newReader(parent *qt.QWidget, open func(*qt.QUrl) bool) *qt.QTextBrowser {
 	view.SetOpenExternalLinks(false)
 	view.SetAcceptDrops(false)
 	setReaderHoverCursor(view)
+	setReaderWordSelection(view)
 	// Keep display-only Unicode isolates out of copied commands and URLs.
 	view.OnCreateMimeDataFromSelection(func(super func() *qt.QMimeData) *qt.QMimeData {
 		data := super()
@@ -174,14 +175,19 @@ func setReaderHoverCursor(view *qt.QTextBrowser) {
 	view.OnTextChanged(refresh)
 }
 
-func readerCursorAt(view *qt.QTextBrowser, point *qt.QPointF) qt.CursorShape {
+func readerDocumentOffset(view *qt.QTextBrowser) (float64, float64) {
 	horizontal := view.HorizontalScrollBar()
 	x := horizontal.Value()
 	if view.IsRightToLeft() {
 		x = horizontal.Maximum() - x
 	}
-	point.SetX(point.X() + float64(x))
-	point.SetY(point.Y() + float64(view.VerticalScrollBar().Value()))
+	return float64(x), float64(view.VerticalScrollBar().Value())
+}
+
+func readerCursorAt(view *qt.QTextBrowser, point *qt.QPointF) qt.CursorShape {
+	x, y := readerDocumentOffset(view)
+	point.SetX(point.X() + x)
+	point.SetY(point.Y() + y)
 	doc := view.Document()
 	layout := doc.DocumentLayout()
 	flags := view.TextInteractionFlags()

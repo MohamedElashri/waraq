@@ -29,6 +29,7 @@ func TestReader(t *testing.T) {
 	checkScrollbarDrag(t)
 	checkArticleHeader(t)
 	checkArticleMedia(t)
+	checkReaderWordSelection(t)
 	checkArticleExport(t)
 	checkArticlePDF(t)
 	checkAppearance(t)

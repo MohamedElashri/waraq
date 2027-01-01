@@ -22,7 +22,9 @@ func (s *shell) readerSettings(page *qt.QVBoxLayout, theme *qt.QComboBox, unit i
 	tabs.AddTab(behaviorPanel, "Article behavior")
 
 	form := settingsForm(textLayout, unit)
-	family := settingsFontChoice(form, "&Font", "System default")
+	family := settingsFontChoice(form, "Latin &font", "System default", qt.QFontDatabase_Families())
+	arabic := settingsFontChoice(form, "A&rabic font", "Automatic", qt.QFontDatabase_FamiliesWithWritingSystem(qt.QFontDatabase__Arabic))
+	arabic.SetToolTip("Use this font for Arabic script in articles.")
 	size := qt.NewQSpinBox2()
 	size.SetRange(10, 22)
 	size.SetSuffix(" pt")
@@ -61,7 +63,7 @@ func (s *shell) readerSettings(page *qt.QVBoxLayout, theme *qt.QComboBox, unit i
 	textLayout.AddWidget2(preview.QWidget, 1)
 	const sample = `<h1>Listening to the lake</h1>
 		<p>At six the lake was still. From the pier, we could hear a bicycle bell on the far bank.</p>
-		<p>We marked the waterline in chalk and waited for the next crossing.</p>`
+		<p dir="rtl">على ضفاف البحيرة، نقرأ أخبار الصباح في Waraq قبل وصول العبارة.</p>`
 
 	values := func() store.Appearance {
 		a := store.Appearance{Theme: theme.CurrentText(), FontSize: size.Value(), LineSpacing: line.CurrentText(),
@@ -69,6 +71,9 @@ func (s *shell) readerSettings(page *qt.QVBoxLayout, theme *qt.QComboBox, unit i
 			TextAlignment: alignments[alignment.CurrentIndex()], HideArticleDetails: !details.IsChecked()}
 		if family.CurrentIndex() > 0 {
 			a.FontFamily = family.CurrentText()
+		}
+		if arabic.CurrentIndex() > 0 {
+			a.ArabicFontFamily = arabic.CurrentText()
 		}
 		if defaultView.CurrentIndex() == 1 {
 			a.DefaultReaderView = savedReaderView
@@ -82,10 +87,11 @@ func (s *shell) readerSettings(page *qt.QVBoxLayout, theme *qt.QComboBox, unit i
 		a := values()
 		setPreviewTheme(preview, a.Theme, a.AccentColor)
 		setTypography(preview, a)
-		renderReaderHTML(preview, sample, reader.Header{BodyAlignment: a.TextAlignment}, nil)
+		renderReaderHTML(preview, sample, reader.Header{BodyAlignment: a.TextAlignment}, a.ArabicFontFamily, nil)
 	}
 	fill := func(a store.Appearance) {
 		family.SetCurrentIndex(max(0, family.FindText(a.FontFamily)))
+		arabic.SetCurrentIndex(max(0, arabic.FindText(a.ArabicFontFamily)))
 		size.SetValue(a.FontSize)
 		line.SetCurrentText(a.LineSpacing)
 		paragraph.SetCurrentText(a.ParagraphSpacing)
@@ -98,7 +104,7 @@ func (s *shell) readerSettings(page *qt.QVBoxLayout, theme *qt.QComboBox, unit i
 		super(e)
 		centerArticle(preview, values())
 	})
-	for _, box := range []*qt.QComboBox{theme, family, line, paragraph, width, alignment} {
+	for _, box := range []*qt.QComboBox{theme, family, arabic, line, paragraph, width, alignment} {
 		box.OnCurrentIndexChanged(func(int) { refresh(); changed() })
 	}
 	for _, box := range []*qt.QComboBox{defaultView, links} {

@@ -275,8 +275,8 @@ func settingsThemeChoice(form *qt.QFormLayout, selected string) *qt.QComboBox {
 	return box
 }
 
-func settingsFontChoice(form *qt.QFormLayout, label, defaultLabel string) *qt.QComboBox {
-	box := settingsChoice(form, label, append([]string{defaultLabel}, qt.QFontDatabase_Families()...), "")
+func settingsFontChoice(form *qt.QFormLayout, label, defaultLabel string, families []string) *qt.QComboBox {
+	box := settingsChoice(form, label, append([]string{defaultLabel}, families...), "")
 	box.SetSizeAdjustPolicy(qt.QComboBox__AdjustToMinimumContentsLengthWithIcon)
 	box.SetMinimumContentsLength(16)
 

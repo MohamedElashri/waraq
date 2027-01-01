@@ -217,16 +217,17 @@ func renderArticle(view *qt.QTextBrowser, a *article, appearance store.Appearanc
 		Date: a.published.Local().Format("2 Jan 2006, 15:04"), BodyAlignment: appearance.TextAlignment,
 		HideArticleDetails: appearance.HideArticleDetails,
 	}
-	renderReaderHTML(view, a.html, header, inline)
+	renderReaderHTML(view, a.html, header, appearance.ArabicFontFamily, inline)
 }
 
-func renderReaderHTML(view *qt.QTextBrowser, source string, header reader.Header, inline reader.InlineImage) {
+func renderReaderHTML(view *qt.QTextBrowser, source string, header reader.Header, arabicFont string, inline reader.InlineImage) {
 	body, err := reader.RenderArticle(source, header, inline)
 	if err != nil {
 		view.SetPlainText("This article could not be displayed.")
 		return
 	}
 	view.SetHtml("<body>" + body + "</body>")
+	applyArabicReaderFont(view.Document(), arabicFont)
 	wrapToViewport(view)
 }
 

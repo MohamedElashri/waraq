@@ -13,6 +13,7 @@ import (
 
 func checkAppearance(t *testing.T) {
 	checkInterfaceAppearance(t)
+	checkArabicReaderFont(t)
 
 	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
 	defer s.Delete()
@@ -89,7 +90,7 @@ func checkAppearance(t *testing.T) {
 	if s.appearance.FontSize != 13 || s.appearance.Theme != "Sepia" || s.appearance.FontFamily != a.FontFamily {
 		t.Fatal("reset text size changed other appearance settings")
 	}
-	s.applyAppearance(store.Appearance{FontSize: 99, Theme: "unknown", FontFamily: "missing-waraq-font"})
+	s.applyAppearance(store.Appearance{FontSize: 99, Theme: "unknown", FontFamily: "missing-waraq-font", ArabicFontFamily: "missing-waraq-font"})
 	qt.QCoreApplication_ProcessEvents()
 	if s.appearance != defaultAppearance() || qt.QCoreApplication_TestAttribute(qt.AA_SetPalette) {
 		t.Fatal("invalid values should restore the desktop palette and default typography")
@@ -133,6 +134,45 @@ func checkLegacyThemes(t *testing.T, s *shell) {
 		if s.appearance.Theme != choice.current || s.appearance.AccentColor != "amber" {
 			t.Errorf("restored %q as %q with accent %q", choice.old, s.appearance.Theme, s.appearance.AccentColor)
 		}
+	}
+}
+
+func checkArabicReaderFont(t *testing.T) {
+	t.Helper()
+	families := qt.QFontDatabase_FamiliesWithWritingSystem(qt.QFontDatabase__Arabic)
+	if len(families) == 0 {
+		t.Fatal("install an Arabic font to test article typography")
+	}
+	view := newReader(nil, func(*qt.QUrl) bool { return false })
+	defer view.Delete()
+	view.Resize(760, 500)
+	a := defaultAppearance()
+	setTypography(view, a)
+	const arabic = "السَّلَامُ"
+	story := article{name: "Languages", html: "<p>\U0001f4d6 Waraq <a href='https://example.org'><strong>" + arabic + "</strong></a> reads.</p>"}
+	renderArticle(view, &story, a, 0, nil)
+	original := view.ToPlainText()
+	findFormat := func(word string) *qt.QTextCharFormat {
+		t.Helper()
+		cursor := view.Document().Find(word)
+		defer releaseCursor(cursor)
+		if cursor.IsNull() {
+			t.Fatalf("article is missing %q", word)
+		}
+		return cursor.CharFormat()
+	}
+	latinFont := findFormat("Waraq").Font().Families()
+	a.ArabicFontFamily = families[0]
+	renderArticle(view, &story, a, 0, nil)
+	if view.ToPlainText() != original || !slices.Equal(findFormat("Waraq").Font().Families(), latinFont) {
+		t.Fatal("the Arabic font changed article text or the Latin font")
+	}
+	format := findFormat(arabic)
+	if fonts := format.FontFamilies().ToStringList(); len(fonts) == 0 || fonts[0] != a.ArabicFontFamily {
+		t.Fatalf("Arabic text uses %v, want %q first", fonts, a.ArabicFontFamily)
+	}
+	if format.AnchorHref() != "https://example.org" || format.FontWeight() < int(qt.QFont__DemiBold) {
+		t.Fatal("applying the Arabic font lost link or emphasis formatting")
 	}
 }
 

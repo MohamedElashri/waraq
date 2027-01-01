@@ -39,7 +39,15 @@ func (s *shell) layoutCommands() {
 	s.tools.configure = qt.NewQAction5("Configure Toolbar...", s.QObject)
 	s.tools.configure.SetIcon(qt.QIcon_FromTheme("configure-toolbars"))
 	s.tools.configure.OnTriggered(func() {
-		configureToolbar(s.settingsParent(), s.toolbarChoices(s.workspace), s.tools.defaults, s.workspace.CompactToolbar, s.applyToolbar)
+		w := &s.workspace
+		options := toolbarOptions{
+			compact: w.CompactToolbar, widthPercent: w.ToolbarWidthPercent, hiddenControls: s.hiddenToolbarControls(),
+		}
+		configureToolbar(s.settingsParent(), s.toolbarChoices(*w), s.tools.defaults, options, func(choices []toolbarChoice, options toolbarOptions) {
+			w.ToolbarWidthPercent = options.widthPercent
+			w.HiddenToolbarControls = options.hiddenControls
+			s.applyToolbar(choices, options.compact)
+		})
 	})
 	group := qt.NewQActionGroup(menu.QObject)
 	s.layouts = make(map[string]*qt.QAction)

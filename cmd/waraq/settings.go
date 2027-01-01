@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -73,7 +74,7 @@ func (s *shell) showSettings() {
 
 	appearancePage := page("Appearance", "preferences-desktop-theme")
 	appearance := settingsForm(appearancePage, unit)
-	theme := settingsChoice(appearance, "App &theme", themes, s.appearance.Theme)
+	theme := settingsThemeChoice(appearance, s.appearance.Theme)
 	changed, refreshReading := func() {}, func() {}
 	withInterface := s.interfaceSettings(appearance, func() {
 		refreshReading()
@@ -241,6 +242,47 @@ func settingsChoice(form *qt.QFormLayout, label string, options []string, select
 	box.AddItems(options)
 	box.SetCurrentText(selected)
 	form.AddRow3(label, box.QWidget)
+	return box
+}
+
+func settingsThemeChoice(form *qt.QFormLayout, selected string) *qt.QComboBox {
+	box := settingsChoice(form, "App &theme", themes, selected)
+	model := qt.UnsafeNewQStandardItemModel(box.Model().UnsafePointer())
+	darkStart := len(themes) - len(darkThemeNames)
+	lightStart := darkStart - len(lightThemeNames)
+	box.InsertItem(darkStart, "Dark themes")
+	model.Item(darkStart).SetFlags(qt.NoItemFlags)
+	box.InsertItem(lightStart, "Light themes")
+	model.Item(lightStart).SetFlags(qt.NoItemFlags)
+
+	// Some desktop styles open long menus with hover-to-scroll arrows.
+	// Keep the theme choices in a bounded list with a scrollbar.
+	style := qt.NewQProxyStyle2(box.Style().ObjectName())
+	style.SetParent(box.QObject)
+	style.OnStyleHint(func(base func(qt.QStyle__StyleHint, *qt.QStyleOption, *qt.QWidget, *qt.QStyleHintReturn) int,
+		hint qt.QStyle__StyleHint, option *qt.QStyleOption, widget *qt.QWidget, result *qt.QStyleHintReturn) int {
+		if hint == qt.QStyle__SH_ComboBox_Popup {
+			return 0
+		}
+		return base(hint, option, widget, result)
+	})
+	box.SetStyle(style.QStyle)
+	view := box.View()
+	view.SetVerticalScrollBarPolicy(qt.ScrollBarAsNeeded)
+	box.SetMaxVisibleItems(14)
+	delegate := qt.NewQStyledItemDelegate2(view.QObject)
+	delegate.OnInitStyleOption(func(base func(*qt.QStyleOptionViewItem, *qt.QModelIndex), option *qt.QStyleOptionViewItem, index *qt.QModelIndex) {
+		base(option, index)
+		if index.Flags() == qt.NoItemFlags {
+			// These rows are headings. Keep them legible while skipping them in navigation.
+			option.SetState(option.State() | qt.QStyle__State_Enabled)
+			font := option.Font()
+			font.SetBold(true)
+			option.SetFont(*font)
+			runtime.KeepAlive(font)
+		}
+	})
+	view.SetItemDelegate(delegate.QAbstractItemDelegate)
 	return box
 }
 

@@ -76,7 +76,16 @@ func checkSettings(t *testing.T) {
 		}
 	}
 
-	choose("App theme", "Dark")
+	theme := qt.UnsafeNewQComboBox(widget("QComboBox", "App theme").UnsafePointer())
+	model := qt.UnsafeNewQStandardItemModel(theme.Model().UnsafePointer())
+	for _, heading := range []string{"Light themes", "Dark themes"} {
+		i := theme.FindText(heading)
+		if i < 0 || model.Item(i).Flags() != qt.NoItemFlags {
+			t.Fatalf("missing theme group heading %q", heading)
+		}
+	}
+	const selectedTheme = "Midnight"
+	choose("App theme", selectedTheme)
 	choose("Accent color", "Amber")
 	spin("Interface size", 16)
 	choose("Workspace layout", "Library on right")
@@ -99,7 +108,7 @@ func checkSettings(t *testing.T) {
 		t.Fatal("draft preferences affected the reader before Apply")
 	}
 	buttons.Button(qt.QDialogButtonBox__Apply).Click()
-	if s.appearance.Theme != "Dark" || s.appearance.FontSize != 17 || s.appearance.AccentColor != "amber" ||
+	if s.appearance.Theme != selectedTheme || s.appearance.FontSize != 17 || s.appearance.AccentColor != "amber" ||
 		s.appearance.InterfaceSize != 16 || s.appearance.TextAlignment != "justify" ||
 		s.appearance.DefaultReaderView != savedReaderView || s.appearance.LinkAction != copyReaderLink ||
 		!s.appearance.HideArticleDetails || s.syncMinutes != 5 || s.notificationMin != 3 || s.workspace.Layout != mirrored ||
@@ -121,7 +130,7 @@ func checkSettings(t *testing.T) {
 	choose("App theme", "Light")
 	buttons.Button(qt.QDialogButtonBox__Cancel).Click()
 	qt.QCoreApplication_ProcessEvents()
-	if s.appearance.Theme != "Dark" || qt.QApplication_ActiveModalWidget() != nil {
+	if s.appearance.Theme != selectedTheme || qt.QApplication_ActiveModalWidget() != nil {
 		t.Fatal("Cancel discarded an already applied theme or left Settings open")
 	}
 	s.Close()

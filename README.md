@@ -64,10 +64,12 @@ disconnecting leave it unread. Press **M** to change the current state
 immediately. For manual marking only, turn off **Settings > Reading > Mark read
 when leaving an article**.
 
-Open **Settings** with **Ctrl+,**. Appearance controls the theme, interface
-font and size, accent color, and workspace layout. Reading controls article
-typography, alignment, details, and link behavior. You can also prefer saved
-Reader View text when it is available. Use **Sync & Offline** to choose a
+Open **Settings** with **Ctrl+,**. Appearance includes 10 light and 10 dark
+theme presets, interface font and size, accent color, and workspace layout.
+Choose **Configure Toolbar** in Appearance or right-click the toolbar to
+set its width, reorder its commands, and choose which controls to show.
+Reading controls article typography, alignment, details, and link behavior.
+You can also prefer saved Reader View text when it is available. Use **Sync & Offline** to choose a
 refresh interval and notification threshold per account, and **Shortcuts**
 to edit key bindings or restore the defaults.
 

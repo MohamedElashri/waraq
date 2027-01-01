@@ -31,6 +31,7 @@ func (s *shell) imageCommands() {
 		s.loadImages(true)
 	})
 	u.load = button.DefaultAction()
+	u.load.SetEnabled(false)
 	shortcut(u.load, "Ctrl+I")
 	u.load.SetAutoRepeat(false)
 	s.AddAction(u.load)
@@ -67,7 +68,7 @@ func (s *shell) imageActions() {
 	case u.trust.IsChecked():
 		tip = "Images not cached. Load for this article (Ctrl+I). Image hosts can see your IP address."
 	}
-	changed := u.load.Text() != action || u.slot.IsVisible() != active
+	changed := u.load.Text() != action || u.load.IsEnabled() != active
 	u.load.SetText(action)
 	if p.remote && p.cancel != nil {
 		u.load.SetIconText("Stop")
@@ -79,7 +80,6 @@ func (s *shell) imageActions() {
 	u.button.SetAccessibleDescription(tip)
 	u.load.SetEnabled(active)
 	if changed {
-		u.slot.SetVisible(active)
 		s.fitToolbar()
 	}
 }

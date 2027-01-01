@@ -143,6 +143,7 @@ func (s *shell) newSignIn() *signIn {
 		d.user.Clear()
 		d.remember.SetChecked(false)
 	})
+	d.OnRejected(func() { s.requestedSubscription = "" })
 	return d
 }
 
@@ -182,6 +183,7 @@ func (s *shell) showLogin() {
 		d.address.SetText(s.session.endpoint)
 		d.user.SetText(s.session.user)
 		if s.session.client == nil {
+			s.offlineStatus(len(s.items))
 			d.message.SetText("Reconnect to update your library.")
 		} else {
 			d.message.SetText("Your session expired. Sign in again to retry.")
@@ -189,6 +191,9 @@ func (s *shell) showLogin() {
 		d.password.SetFocus()
 	} else {
 		d.address.SetFocus()
+	}
+	if s.requestedSubscription != "" {
+		d.message.SetText("Sign in to review the requested feed.")
 	}
 	d.Open()
 	d.submit.SetDefault(true)
@@ -300,6 +305,7 @@ func (s *shell) login(saved bool) {
 		}
 		s.connected(next)
 		d.Accept()
+		s.showRequestedSubscription()
 	})
 }
 
@@ -324,22 +330,24 @@ func (s *shell) stopReconnect() {
 // is slow must still belong to the same upload queue when login finishes.
 func (s *shell) reconnectSaved() {
 	c := s.session
-	if c == nil || !s.autoConnect.IsChecked() || s.stopConnect != nil || s.signIn.IsVisible() {
+	if c == nil || c.canLoadRemote() || !s.autoConnect.IsChecked() || s.stopConnect != nil || s.signIn.IsVisible() {
 		return
 	}
 	recovering := c.client != nil
 	if recovering {
-		if c.canLoadRemote() || c.reauthTried || c.busy || c.syncing != nil || c.editing {
+		if c.reauthTried || c.busy || c.syncing != nil || c.editing {
 			return
 		}
 		c.reauthTried = true
-		s.refresh.DefaultAction().SetEnabled(false)
 	}
 	s.stopReconnect()
 	ctx, cancel := context.WithCancel(c.ctx)
 	s.stopConnect = cancel
 	transport := s.transport
-	s.setStatus("Reconnecting to FreshRSS...", true)
+	s.offlineStatus(len(s.items))
+	if recovering {
+		s.refresh.DefaultAction().SetEnabled(false)
+	}
 	background(ctx, func(ctx context.Context) (*freshrss.Client, error) {
 		input, err := savedCredentials()
 		if err != nil {
@@ -361,11 +369,15 @@ func (s *shell) reconnectSaved() {
 			return
 		}
 		if err != nil {
+			if s.requestedSubscription != "" && !s.signIn.IsVisible() {
+				s.showLogin()
+				return
+			}
 			if errors.Is(err, freshrss.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
-				s.setStatus("Offline. Retrying in one minute.", true)
 				s.retryConnect.Start(int(time.Minute.Milliseconds()))
+				s.offlineStatus(len(s.items))
 			} else {
-				s.setStatus("Offline. Reconnect to check your saved sign-in.", true)
+				s.setStatus("Offline. Reconnect to check your saved sign-in. "+s.cachedReading(), true)
 			}
 			return
 		}

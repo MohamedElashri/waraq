@@ -26,7 +26,7 @@ func (s *shell) setHeaderIcon(icon *qt.QIcon) int {
 		doc.AddResource(int(qt.QTextDocument__ImageResource), name, empty)
 		return 0
 	}
-	size := 2 * sourceHeight(s.view, s.appearance.FontSize)
+	size := sourceHeight(s.view, s.appearance.FontSize)
 	box := qt.NewQSize2(size, size)
 	defer box.Delete()
 	pix := icon.Pixmap3(box, s.view.DevicePixelRatioF())

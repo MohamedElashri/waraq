@@ -74,17 +74,17 @@ func checkReadingControls(t *testing.T) {
 	events()
 	aligned := func() {
 		t.Helper()
-		if !tools.bar.IsAncestorOf(s.heading.QWidget) || !s.unreadOnly.IsVisible() || !s.heading.IsVisible() || !tools.menu.IsVisible() {
-			t.Fatal("missing integrated timeline controls")
+		if !s.listPane.IsAncestorOf(s.heading.QWidget) || !s.unreadOnly.IsVisible() || !s.heading.IsVisible() || !tools.menu.IsVisible() {
+			t.Fatal("missing timeline header or toolbar menu")
 		}
-		if dx := tools.host.X() + tools.header.X() - s.listPane.X(); dx != 0 {
-			t.Fatalf("timeline heading out of alignment by %d", dx)
+		if dx := s.search.X() - s.listPane.X(); !tools.paneAligned || dx < 0 || dx > s.FontMetrics().Height() {
+			t.Fatalf("search begins %d px from the timeline edge", dx)
 		}
-		if dx := s.nextUnread.X() - s.readerWidget.X(); dx < 0 || dx > 2*s.FontMetrics().Height() {
-			t.Fatalf("article actions out of alignment by %d", dx)
+		if dx := s.read.X() - s.readerWidget.X(); dx < 0 || dx > s.FontMetrics().Height() {
+			t.Fatalf("article actions begin %d px from the reader edge", dx)
 		}
-		if gap := s.read.X() - s.nextUnread.Geometry().Right() - 1; gap < 0 || gap > s.FontMetrics().Height() || tools.slots["read"].separator.IsVisible() {
-			t.Fatalf("Next Unread and Mark Read should share a group, gap %d", gap)
+		if s.nextUnread.X() <= s.search.X() || s.nextUnread.Geometry().Right() >= s.readerWidget.X() {
+			t.Fatal("Next Unread should be grouped with timeline search")
 		}
 	}
 	aligned()

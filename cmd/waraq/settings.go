@@ -124,10 +124,11 @@ func (s *shell) showSettings() {
 	}
 	history := newHistoryFields(sync, s.historyLimit)
 	sync.AddRowWithWidget(history.info.QWidget)
+	settingsButton(sync, "Storage", "&Cache Storage...", s.showCacheStorage).SetEnabled(s.db != nil)
 	clearCache := qt.NewQToolButton2()
 	clearCache.SetDefaultAction(s.pictures.clear)
 	clearCache.SetToolButtonStyle(qt.ToolButtonTextOnly)
-	sync.AddRow3("Storage", clearCache.QWidget)
+	sync.AddRow(nil, clearCache.QWidget)
 	syncPage.AddStretch()
 
 	shortcutsPage := page("Shortcuts", "preferences-desktop-keyboard")

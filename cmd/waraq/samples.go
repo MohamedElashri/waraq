@@ -65,6 +65,7 @@ if err != nil {
 }
 
 func (s *shell) startDemo() {
+	s.requestedSubscription = ""
 	s.Show()
 	s.signIn.Accept()
 	s.setStatus("Offline samples", false)

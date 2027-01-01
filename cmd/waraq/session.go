@@ -23,10 +23,14 @@ type session struct {
 	subs                    []freshrss.Subscription
 	account                 int64
 	imageFeeds, readerFeeds map[string]bool
+	autoReaderFeeds         map[string]bool
+	mutedFeeds              map[string]bool
+	autoReader              automaticReader
 	initial                 store.Library
 	unsaved                 bool
 	download                *historyDownload
 	fullHead                string
+	lastSync                int64
 	pending                 []store.Edit
 	busy                    bool
 	failure                 error
@@ -42,7 +46,8 @@ func cacheItems(items []freshrss.Item) []store.Article {
 		result = append(result, store.Article{
 			ID: entry.ID, Title: entry.Title, Author: entry.Author, FeedID: entry.FeedID, Feed: entry.FeedTitle,
 			HTML: entry.HTML, Text: reader.Text(entry.HTML), URL: entry.URL,
-			Published: entry.Published, Read: slices.Contains(entry.Categories, freshrss.Read),
+			Enclosures: encodeArticleEnclosures(entry.Enclosures),
+			Published:  entry.Published, Read: slices.Contains(entry.Categories, freshrss.Read),
 			Starred: slices.Contains(entry.Categories, freshrss.Starred), MissingFlags: entry.Categories == nil,
 		})
 	}
@@ -64,7 +69,8 @@ func articles(subs []freshrss.Subscription, rows []store.Article) []article {
 			id: row.ID, name: row.Title, author: row.Author, feedID: row.FeedID, feed: sub.Title, folder: sub.Folder,
 			positions: row.Positions, readerHTML: row.ReaderHTML, readerText: strings.ToLower(row.ReaderText),
 			html: row.HTML, text: row.Text, original: row.URL, websiteURL: sub.WebsiteURL, published: time.Unix(row.Published, 0),
-			read: row.Read, starred: row.Starred,
+			enclosures: row.Enclosures,
+			read:       row.Read, starred: row.Starred,
 		})
 	}
 	return items
@@ -110,8 +116,13 @@ func (s *shell) connected(next *session) {
 		next.account, next.endpoint, next.user = lib.ID, lib.Endpoint, lib.User
 		next.subs, next.pending = lib.Subscriptions, lib.Pending
 		next.fullHead = lib.View.FullHistoryHead
+		next.lastSync = lib.View.LastSync
 		next.imageFeeds, next.readerFeeds = lib.ImageFeeds, lib.ReaderFeeds
+		next.autoReaderFeeds = lib.View.AutoReaderFeeds
+		next.mutedFeeds = lib.View.MutedFeeds
+		s.resetTimelineThumbnails()
 		s.session = next
+		s.resetArticleLabels(lib.Labels)
 		s.applySyncPreferences(lib.View.SyncMinutes, lib.View.NotificationMin)
 		s.account.DefaultAction().SetIcon(qt.QIcon_FromTheme("network-disconnect"))
 		s.account.DefaultAction().SetText("Disconnect")
@@ -127,6 +138,7 @@ func (s *shell) connected(next *session) {
 			s.pictures.page.stop()
 			// A reconnect is a refresh. Rebuilding the document here would
 			// discard Find, the selection and the reader's scroll anchor.
+			s.queueAutomaticReader(lib.Articles)
 			s.refreshTree(next.subs)
 			s.load(items)
 		} else {
@@ -149,6 +161,11 @@ func (s *shell) connected(next *session) {
 		s.setRefreshCommand("Reconnect", "Reconnect or retry (Ctrl+R)")
 		s.updateSyncTimer()
 		s.checkUpdates(false)
+		if s.session.download == nil {
+			s.refreshArticleLabels()
+		}
+		s.runAutomaticReader()
+		s.showRequestedSubscription()
 	}
 	if retrySync && s.session.download == nil {
 		s.syncNow()
@@ -192,6 +209,7 @@ func (s *shell) stopExpiredRequests(err error) {
 	s.subscribe.DefaultAction().SetEnabled(false)
 	s.cancelFeedIcons()
 	s.stopPreparation()
+	s.stopAutomaticReader()
 	s.full.page.stop()
 	s.readerActions()
 	p := &s.pictures.page
@@ -203,11 +221,13 @@ func (s *shell) stopExpiredRequests(err error) {
 
 func (s *shell) cancelRequests() {
 	s.stopPreparation()
+	s.stopAutomaticReader()
 	s.stopSearch()
 	s.stopReconnect()
 	s.uploadTimer.Stop()
 	s.stopUpdateCheck()
 	s.cancelFeedIcons()
+	s.resetTimelineThumbnails()
 	s.full.page.stop()
 	s.pictures.page.stop()
 	if s.session != nil {
@@ -229,6 +249,7 @@ func (s *shell) accountAction() {
 	s.cancelRequests()
 	s.later = nil
 	s.session = nil
+	s.resetArticleLabels(nil)
 	s.subscribe.DefaultAction().SetEnabled(false)
 	s.pendingStatus()
 	s.autoConnect.SetChecked(false)
@@ -244,6 +265,7 @@ func (s *shell) accountAction() {
 	s.refresh.DefaultAction().SetIcon(s.symbol("view-refresh"))
 	s.account.DefaultAction().SetIcon(qt.QIcon_FromTheme("network-connect"))
 	s.account.DefaultAction().SetText("Connect to FreshRSS")
+	s.setStatus("Disconnected from FreshRSS.", false)
 	s.resetLibrary(nil, nil, store.View{})
 	s.Hide()
 	s.showLogin()
@@ -281,10 +303,15 @@ func (s *shell) loadOrRetry() {
 }
 
 func (s *shell) offlineStatus(count int) {
-	pending := len(s.session.pending)
-	if pending > 0 {
-		s.setStatus("Offline. Changes saved locally. Reconnect to sync.", true)
-	} else {
+	switch {
+	case s.stopConnect != nil:
+		s.setStatus("Reconnecting to FreshRSS. "+s.cachedReading(), true)
+	case s.retryConnect.IsActive():
+		when := time.Now().Add(time.Duration(s.retryConnect.RemainingTime()) * time.Millisecond)
+		s.setStatus("Offline. Next reconnect at "+when.Format("15:04:05")+". "+s.cachedReading(), true)
+	case len(s.session.pending) > 0:
+		s.setStatus("Offline. Changes saved locally. Reconnect to sync. "+s.cachedReading(), true)
+	default:
 		s.setStatus(fmt.Sprintf("Offline  /  %d cached", count), false)
 	}
 	s.refresh.DefaultAction().SetIcon(qt.QIcon_FromTheme("network-connect"))
@@ -325,7 +352,7 @@ func (s *shell) runNext() {
 			}
 			s.reconnectSaved()
 			if s.stopConnect == nil {
-				s.setStatus("Session expired.", true)
+				s.setStatus("Session expired. Sign in again. "+s.cachedReading(), true)
 				s.setRefreshCommand("Sign in again", "Sign in again (Ctrl+R)")
 				s.refresh.DefaultAction().SetEnabled(true)
 			}
@@ -351,10 +378,11 @@ func (s *shell) runNext() {
 	if c.download != nil {
 		switch {
 		case c.historyFailed():
-			s.setStatus("Could not download article history. Retry to resume.", true)
+			s.setStatus("Could not download article history. Retry to resume. "+s.cachedReading(), true)
 			s.setRefreshCommand("Retry", "Retry downloading articles (Ctrl+R)")
 			s.refresh.DefaultAction().SetEnabled(true)
 		case c.download.started && c.download.next == "":
+			c.lastSync = time.Now().Unix()
 			s.finishDownload(c)
 		default:
 			s.downloadPage(c)
@@ -367,7 +395,11 @@ func (s *shell) runNext() {
 		c.reauthTried = false
 	}
 	if c.syncFailure != nil {
-		s.setStatus("Sync failed. Cached articles available.", true)
+		message := "Sync failed. " + s.cachedReading() + " Choose Retry sync to try again."
+		if s.syncMinutes != manualSync && s.syncTimer.IsActive() {
+			message = "Sync failed. " + s.cachedReading() + " Retry now or wait for the next automatic refresh."
+		}
+		s.setStatus(message, true)
 		s.syncButton.DefaultAction().SetText("Retry sync")
 	} else if len(c.pending) > 0 {
 		s.pendingStatus()

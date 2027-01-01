@@ -187,7 +187,7 @@ func (s *shell) updateAfterChange() {
 	top := s.list.ItemAt2(0, 0)
 	y, offset := scroll.Value(), 0
 	if top != nil {
-		offset = s.list.VisualItemRect(top).Top()
+		offset = s.timelineArticleTop(top)
 	}
 	s.update(true)
 	// If the top row left Unread, let the next row take its place.
@@ -196,7 +196,7 @@ func (s *shell) updateAfterChange() {
 	if top != nil && s.list.IsVisible() && (before != s.bulk.matches || top.IsSelected()) {
 		s.list.DoItemsLayout()
 		if !top.IsHidden() {
-			y = scroll.Value() + s.list.VisualItemRect(top).Top() - offset
+			y = scroll.Value() + s.timelineArticleTop(top) - offset
 		}
 		scroll.SetValue(y)
 	}

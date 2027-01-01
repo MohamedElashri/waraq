@@ -136,6 +136,9 @@ func checkConnection(t *testing.T) {
 	if len(s.items) != 2 || s.current.name != "Orbit" || s.current.read || s.refresh.IsEnabled() || c.fullHead != "1" {
 		t.Fatal("overlapping pages duplicated or overwrote the current article")
 	}
+	if c.lastSync <= 0 {
+		t.Fatal("a completed history fetch should record the last article sync")
+	}
 
 	s.list.ItemClicked(s.list.CurrentItem())
 	if s.current.read || len(c.pending) != 0 || s.uploadTimer.IsActive() {
@@ -213,6 +216,9 @@ func checkConnection(t *testing.T) {
 	defer s.Delete()
 	if len(s.items) != 2 || s.current.name != "Orbit" || !s.current.read || s.session.client != nil {
 		t.Fatal("offline startup lost a page or the open article")
+	}
+	if s.session.lastSync != c.lastSync || !strings.Contains(s.refresh.AccessibleDescription(), s.lastSuccessfulSync()) {
+		t.Fatal("offline startup should restore the saved sync timestamp")
 	}
 	s.read.Click()
 	s.read.Click()
@@ -388,6 +394,9 @@ func checkAutomaticReconnect(t *testing.T) {
 	if !s.currentView().AutoConnect || s.retryConnect.Interval() != 60000 || s.session.client != nil {
 		t.Fatal("missing quiet retry")
 	}
+	if got := s.accountSummary.Text(); !strings.Contains(got, "Next reconnect at") || !strings.Contains(got, "Cached articles are available") {
+		t.Fatalf("missing offline retry details: %q", got)
+	}
 	s.transport = testTransport(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) })
 	s.reconnectSaved()
 	waitForGUI(t, func() bool { return s.stopConnect == nil })
@@ -438,6 +447,8 @@ func checkActiveReconnect(t *testing.T) {
 				return
 			}
 			writeResponse(t, w, `{"subscriptions":[]}`)
+		case "reader/api/0/tag/list":
+			writeResponse(t, w, `{"tags":[]}`)
 		case "reader/api/0/stream/contents/reading-list":
 			writeResponse(t, w, `{"items":[{"id":"cached","title":"Cached","categories":[]}]}`)
 		case "reader/api/0/stream/items/ids":

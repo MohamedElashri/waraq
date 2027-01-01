@@ -39,8 +39,8 @@ func checkArticleHeader(t *testing.T) {
 		defer releaseCursor(title)
 		date := doc.Find(a.published.Local().Format("2 Jan 2006, 15:04"))
 		defer releaseCursor(date)
-		if byline.IsNull() || title.IsNull() || date.IsNull() || byline.Position() <= feed.Position() ||
-			byline.Position() >= title.Position() || title.Position() >= date.Position() {
+		if feed.IsNull() || byline.IsNull() || title.IsNull() || date.IsNull() || title.Position() <= feed.Position() ||
+			byline.Position() <= title.Position() || date.Position() <= byline.Position() {
 			t.Fatalf("unexpected %s header order %q", theme, view.ToPlainText())
 		}
 		p := view.Palette()
@@ -50,9 +50,8 @@ func checkArticleHeader(t *testing.T) {
 		if date.CharFormat().Foreground().Color().Name() != want || byline.CharFormat().Foreground().Color().Name() != want {
 			t.Fatalf("header does not use %s article colors", theme)
 		}
-		divider := doc.Begin().Next().BlockFormat().Background().Color()
-		if divider.Name() != want || divider.Alpha() == 0 || divider.Alpha() >= 128 {
-			t.Fatalf("expected a quiet divider in %s", theme)
+		if doc.Begin().Next().Text() != a.name || doc.Begin().Next().Next().Text() != "By "+a.author+", "+a.published.Local().Format("2 Jan 2006, 15:04") {
+			t.Fatalf("expected adjacent publisher, headline and byline rows in %s", theme)
 		}
 	}
 	for _, size := range []int{10, 13, 22} {
@@ -92,6 +91,11 @@ func checkHeaderLinks(t *testing.T) {
 	defer s.Delete()
 	s.Show()
 	qt.QCoreApplication_ProcessEvents()
+	headline := s.view.Document().Find(title)
+	defer releaseCursor(headline)
+	if format := headline.CharFormat(); format.AnchorHref() != original || format.FontUnderline() {
+		t.Fatal("expected a linked headline without the default link underline")
+	}
 	click := func(label string) {
 		t.Helper()
 		cursor := s.view.Document().Find(label)
@@ -177,9 +181,10 @@ func checkLateHeaderIcon(t *testing.T, author string) {
 		checkHeaderIcon(t, s, visible)
 		if visible {
 			doc := s.view.Document()
-			divider := doc.DocumentLayout().BlockBoundingRect(doc.Begin().Next())
-			if divider.Top()-doc.DocumentMargin() < float64(2*sourceHeight(s.view, s.appearance.FontSize)) {
-				t.Fatal("publisher icon overlaps the divider")
+			publisher := doc.DocumentLayout().BlockBoundingRect(doc.Begin())
+			headline := doc.DocumentLayout().BlockBoundingRect(doc.Begin().Next())
+			if headline.Top()-publisher.Top() < float64(sourceHeight(s.view, s.appearance.FontSize)) {
+				t.Fatal("publisher icon overlaps the headline")
 			}
 		}
 		if bar.Value() != middle || s.current.read {

@@ -29,6 +29,7 @@ type Article struct {
 	ID, FeedID, Feed, Title, Author string
 	HTML, Text, URL                 string
 	ReaderHTML, ReaderText          string
+	Enclosures                      string // Validated audio and video links encoded as JSON.
 	Positions                       Positions
 	Published                       int64
 	Read, Starred, Later            bool
@@ -58,6 +59,7 @@ type Timeline struct {
 	Density                string
 	Excerpts               int
 	OldestFirst, HideIcons bool
+	HideThumbnails         bool `json:",omitempty"`
 }
 
 type Workspace struct {
@@ -103,7 +105,10 @@ type View struct {
 	Scope, Search, Article       string
 	UnreadOnly                   bool
 	Collapsed                    []string
-	FullHistoryHead              string `json:",omitempty"`
+	FullHistoryHead              string          `json:",omitempty"`
+	LastSync                     int64           `json:",omitempty"`
+	AutoReaderFeeds              map[string]bool `json:",omitempty"`
+	MutedFeeds                   map[string]bool `json:",omitempty"`
 	Scroll, ListScroll           int
 	ReaderView                   bool
 	AutoConnect                  bool
@@ -119,6 +124,7 @@ type Library struct {
 	Subscriptions  []freshrss.Subscription
 	ImageFeeds     map[string]bool
 	ReaderFeeds    map[string]bool
+	Labels         freshrss.ArticleLabels
 	Articles       []Article
 	Pending        []Edit
 	View           View
@@ -249,6 +255,18 @@ const schemaV9 = `
 ALTER TABLE feeds ADD COLUMN website_url TEXT NOT NULL DEFAULT '';
 PRAGMA user_version=9;`
 
+const schemaV10 = `
+ALTER TABLE accounts ADD COLUMN article_labels TEXT NOT NULL DEFAULT 'null';
+PRAGMA user_version=10;`
+
+const schemaV11 = `
+ALTER TABLE feeds ADD COLUMN feed_url TEXT NOT NULL DEFAULT '';
+PRAGMA user_version=11;`
+
+const schemaV12 = `
+ALTER TABLE articles ADD COLUMN enclosures TEXT NOT NULL DEFAULT '';
+PRAGMA user_version=12;`
+
 func (s *DB) migrate() (err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -304,7 +322,22 @@ func (s *DB) migrate() (err error) {
 		if _, err = tx.Exec(schemaV9); err != nil {
 			return err
 		}
+		fallthrough
 	case 9:
+		if _, err = tx.Exec(schemaV10); err != nil {
+			return err
+		}
+		fallthrough
+	case 10:
+		if _, err = tx.Exec(schemaV11); err != nil {
+			return err
+		}
+		fallthrough
+	case 11:
+		if _, err = tx.Exec(schemaV12); err != nil {
+			return err
+		}
+	case 12:
 	default:
 		return fmt.Errorf("unsupported library version %d", version)
 	}

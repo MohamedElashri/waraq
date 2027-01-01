@@ -43,7 +43,7 @@ func TestBrowse(t *testing.T) {
 		case "/rss/api/greader.php/reader/api/0/subscription/list?output=json":
 			writeReply(t, w, `{"subscriptions":[
 				{"id":"feed/3","title":"Lake","url":"https://lake.example/rss","htmlUrl":"https://lake.example/dispatches/","categories":[{"id":"user/-/label/News","label":"News"}]},
-				{"id":"feed/8","title":"No stories","htmlUrl":42,"categories":[]}
+				{"id":"feed/8","title":"No stories","url":false,"htmlUrl":42,"categories":[]}
 			]}`)
 		case "/rss/api/greader.php/reader/api/0/stream/contents/reading-list?c=42&n=2":
 			writeReply(t, w, `{"items":[
@@ -60,7 +60,7 @@ func TestBrowse(t *testing.T) {
 	c := Client{endpoint: endpoint, transport: server, auth: "fixture"}
 	subs, err := c.Subscriptions(t.Context())
 	want := []Subscription{
-		{ID: "feed/3", Title: "Lake", Folder: "News", WebsiteURL: "https://lake.example/dispatches/"},
+		{ID: "feed/3", Title: "Lake", Folder: "News", WebsiteURL: "https://lake.example/dispatches/", FeedURL: "https://lake.example/rss"},
 		{ID: "feed/8", Title: "No stories"},
 	}
 	if err != nil || !reflect.DeepEqual(subs, want) {

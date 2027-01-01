@@ -218,17 +218,17 @@ func checkWindowFit(t *testing.T) {
 	s := newShell(nil, func(*qt.QUrl) bool { return false })
 	defer s.Delete()
 	screen := s.Screen().AvailableSize()
-	fitWindow(s.QWidget, s.Width(), s.Height())
+	s.fitWorkspace()
 	s.showLibrary(store.Library{})
 	s.signIn.demo.Click()
 	qt.QCoreApplication_ProcessEvents()
 	if s.Width() > screen.Width() || s.Height() > screen.Height() {
-		t.Fatal("first launch exceeded the available desktop")
+		t.Fatalf("first launch at %dx%d exceeded the %dx%d desktop", s.Width(), s.Height(), screen.Width(), screen.Height())
 	}
 	s.Resize(640, 420)
 	qt.QCoreApplication_ProcessEvents()
 	if s.Width() > 640 || !s.tools.menu.IsVisible() || !s.search.IsVisible() {
-		t.Fatal("narrow window must fit the toolbar and all three panes")
+		t.Fatal("narrow window must fit the timeline toolbar")
 	}
 	s.Resize(1200, 780)
 	s.showSettings()
@@ -270,4 +270,45 @@ func checkPaneReflow(t *testing.T) {
 	s.zoom(1)
 	check("zoom")
 	s.Close()
+}
+
+func checkCompactToolbarWidth(t *testing.T) {
+	t.Helper()
+	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.Resize(1200, 780)
+	s.Show()
+	events := qt.QCoreApplication_ProcessEvents
+	events()
+
+	s.workspace.ToolbarWidthPercent = minToolbarWidthPercent
+	s.fitToolbar()
+	events()
+	s.Resize(610, 700)
+	events()
+
+	for _, page := range []compactPage{compactTimeline, compactLibrary, compactReader} {
+		s.showCompactPage(page)
+		events()
+		bar := s.tools.bar
+		if s.compactPage != page || bar.Width() >= s.Width() ||
+			!s.tools.compactNav.IsVisible() || !s.tools.menu.IsVisible() ||
+			s.search.IsVisible() != (page == compactTimeline) {
+			t.Fatalf("compact toolbar page %d/%d at %d/%dpx: navigation visible=%v, search visible=%v, menu visible=%v",
+				page, s.compactPage, bar.Width(), s.Width(), s.tools.compactNav.IsVisible(), s.search.IsVisible(), s.tools.menu.IsVisible())
+		}
+		for _, action := range []*qt.QAction{s.tools.compactNavSlot, s.tools.menuSlot} {
+			bounds := bar.ActionGeometry(action)
+			if bounds.Width() == 0 || bounds.Right() >= bar.Width() {
+				t.Fatalf("compact toolbar clipped a required control on page %d", page)
+			}
+		}
+	}
+
+	s.workspace.ToolbarWidthPercent = 100
+	s.fitToolbar()
+	events()
+	if s.tools.bar.Width() != s.Width() {
+		t.Fatal("restoring full-width toolbar left its old maximum")
+	}
 }

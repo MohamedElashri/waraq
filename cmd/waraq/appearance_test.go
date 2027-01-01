@@ -240,6 +240,12 @@ func checkThemeWidgets(t *testing.T, s *shell, palette *qt.QPalette) {
 		for _, role := range []qt.QPalette__ColorRole{qt.QPalette__Base, qt.QPalette__Window, qt.QPalette__ButtonText} {
 			got := w.Palette().ColorWithCr(role).Name()
 			want := palette.ColorWithCr(role).Name()
+			if w == s.list.QWidget && (role == qt.QPalette__Base || role == qt.QPalette__Window) {
+				paper, window := palette.ColorWithCr(qt.QPalette__Base), palette.ColorWithCr(qt.QPalette__Window)
+				mid := qt.NewQColor3((paper.Red()+window.Red())/2, (paper.Green()+window.Green())/2, (paper.Blue()+window.Blue())/2)
+				want = mid.Name()
+				mid.Delete()
+			}
 			if got != want {
 				t.Errorf("%s palette role %d is %s, want %s", w.MetaObject().ClassName(), role, got, want)
 			}

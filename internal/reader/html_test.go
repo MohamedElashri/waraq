@@ -52,7 +52,7 @@ func TestRepeatedByline(t *testing.T) {
 	const src = "<div><div><h1>Paper</h1><h1>Story</h1>\n" +
 		"<p class=author>Jo Chen,  Mira Bell<br>\n4 November 2026</p><p>" + body + "</p></div></div>"
 	rendered, err := RenderArticle(src, h, nil)
-	if err != nil || Text(rendered) != "Paper By Jo Chen; Mira Bell Story 4 Nov 2026, 12:00 "+body {
+	if err != nil || Text(rendered) != "Paper Story By Jo Chen; Mira Bell, 4 Nov 2026, 12:00 "+body {
 		t.Fatalf("unexpected byline in %q, %v", rendered, err)
 	}
 	if text := Text(src); !strings.Contains(text, author) || Preview(text, h.Feed, h.Title, h.Author, published) != body {
@@ -92,15 +92,15 @@ func TestLinkPolicy(t *testing.T) {
 
 func TestArticleHeader(t *testing.T) {
 	const link = `<a href="https://example.org/">Feed</a>`
-	const source = `<p class="publisher">Feed</p><hr>`
+	const source = `<div class="article-header"><p class="publisher">Feed</p>`
 	const date = `<p class="published">Today</p>`
-	const headline = "<h1>Title</h1>" + date
+	const headline = "<h1>Title</h1>" + date + "</div>"
 	for _, tc := range []struct{ src, want string }{
-		{"<div> <h1>" + link + "</h1>  <h1>Title</h1><p>Content</p></div>", `<p class="publisher">` + link + "</p><hr>" + headline + "<div>   <p>Content</p></div>"},
+		{"<div> <h1>" + link + "</h1>  <h1>Title</h1><p>Content</p></div>", `<div class="article-header"><p class="publisher">` + link + "</p>" + headline + "<div>   <p>Content</p></div>"},
 		{"<h1>Title</h1><p>content</p>", source + headline + "<p>content</p>"},
 		{"<p>First</p><h1>Title</h1>", source + headline + "<p>First</p><h1>Title</h1>"},
 		{`<h1><a href="file:///tmp/x">Feed</a></h1><h1>Title</h1>`, source + headline},
-		{`<h1 dir="rtl"><a href="https://example.org/">Title</a></h1>`, source + `<h1 dir="rtl"><a href="https://example.org/">Title</a></h1>` + date},
+		{`<h1 dir="rtl"><a href="https://example.org/">Title</a></h1>`, source + `<h1 dir="rtl"><a href="https://example.org/">Title</a></h1>` + date + `</div>`},
 		{"", source + headline},
 	} {
 		got, err := ArticleHTML(tc.src, "Feed", "Title", "Today")
@@ -112,9 +112,10 @@ func TestArticleHeader(t *testing.T) {
 
 func TestMissingArticleMetadata(t *testing.T) {
 	const heading = "<h1>Only title</h1>"
+	const header, dateAndBody = `<div class="article-header">`, `<p class="published">Today</p></div><p>Body</p>`
 	for _, tc := range []struct{ src, want string }{
-		{heading + "<p>Body</p>", heading + `<p class="published">Today</p><p>Body</p>`},
-		{"<p>Body</p>", `<p class="published">Today</p><p>Body</p>`},
+		{heading + "<p>Body</p>", header + heading + dateAndBody},
+		{"<p>Body</p>", header + dateAndBody},
 	} {
 		got, err := ArticleHTML(tc.src, "", "", "Today")
 		if err != nil || got != tc.want {
@@ -127,18 +128,18 @@ func TestArticleBylineAndIcon(t *testing.T) {
 	header := Header{Feed: "Paper", Author: " <b>One & Two</b> ", Title: "Title", Date: "Monday", IconSize: 36}
 	const input = `<h1><a href="https://example.org/">Paper</a></h1><h1>Title</h1><p>Text</p>`
 	got, err := RenderArticle(input, header, nil)
-	const want = `<p class="source"><img src="waraq-feed:icon" width="36" height="36" align="right" alt=""><a href="https://example.org/">Paper</a><br><span class="byline">By &lt;b&gt;One &amp; Two&lt;/b&gt;</span></p><hr><h1>Title</h1><p class="published">Monday</p><p>Text</p>`
+	const want = `<div class="article-header"><p class="publisher"><img src="waraq-feed:icon" width="36" height="36" align="right" alt=""><a href="https://example.org/">Paper</a></p><h1>Title</h1><p class="published">By &lt;b&gt;One &amp; Two&lt;/b&gt;, Monday</p></div><p>Text</p>`
 	if err != nil || got != want {
 		t.Fatalf("unexpected article header %q, %v", got, err)
 	}
 	header = Header{Author: " Writer "}
 	got, err = RenderArticle("", header, nil)
-	if err != nil || got != `<p class="publisher"><span class="byline">By Writer</span></p><hr>` {
+	if err != nil || got != `<div class="article-header"><p class="published">By Writer</p></div>` {
 		t.Fatalf("unexpected author without feed %q, %v", got, err)
 	}
 	header.Feed = "WRITER"
 	got, err = RenderArticle("", header, nil)
-	if err != nil || got != `<p class="publisher">WRITER</p><hr>` {
+	if err != nil || got != `<div class="article-header"><p class="publisher">WRITER</p></div>` {
 		t.Fatalf("duplicate author %q, %v", got, err)
 	}
 }
@@ -147,6 +148,7 @@ func TestArticleHeaderLinks(t *testing.T) {
 	const title = "Winter & Spring"
 	const original = "https://articles.example:8443/winter?part=1&lang=en#top"
 	const titleLink = `<h1><a href="https://articles.example:8443/winter?part=1&amp;lang=en#top">Winter &amp; Spring</a></h1>`
+	const publisher = `<div class="article-header"><p class="publisher">`
 	for _, tc := range []struct {
 		name, body, website, article, want string
 	}{
@@ -155,25 +157,25 @@ func TestArticleHeaderLinks(t *testing.T) {
 			body:    `<h1><a href="https://other.example/"><em>Paper</em></a></h1><h1 dir="ltr"><a href="https://other.example/story">Winter &amp; Spring</a></h1><p>Body</p>`,
 			website: "https://paper.example/news?edition=2&lang=en",
 			article: original,
-			want: `<p class="publisher"><a href="https://paper.example/news?edition=2&amp;lang=en"><em>Paper</em></a></p><hr>` +
-				`<h1 dir="ltr"><a href="https://articles.example:8443/winter?part=1&amp;lang=en#top">Winter &amp; Spring</a></h1><p>Body</p>`,
+			want: publisher + `<a href="https://paper.example/news?edition=2&amp;lang=en"><em>Paper</em></a></p>` +
+				`<h1 dir="ltr"><a href="https://articles.example:8443/winter?part=1&amp;lang=en#top">Winter &amp; Spring</a></h1></div><p>Body</p>`,
 		},
 		{
 			name:    "use the article origin when the cached feed has no website",
 			article: original,
-			want:    `<p class="publisher"><a href="https://articles.example:8443">Paper</a></p><hr>` + titleLink,
+			want:    publisher + `<a href="https://articles.example:8443">Paper</a></p>` + titleLink + `</div>`,
 		},
 		{
 			name:    "link the website even if the article URL is unavailable",
 			website: "http://paper.example/edition",
 			article: "file:///tmp/article",
-			want:    `<p class="publisher"><a href="http://paper.example/edition">Paper</a></p><hr><h1>Winter &amp; Spring</h1>`,
+			want:    publisher + `<a href="http://paper.example/edition">Paper</a></p><h1>Winter &amp; Spring</h1></div>`,
 		},
 		{
 			name:    "keep both labels plain for invalid URLs",
 			website: "javascript:alert(1)",
 			article: "https://user@articles.example/winter",
-			want:    `<p class="publisher">Paper</p><hr><h1>Winter &amp; Spring</h1>`,
+			want:    publisher + `Paper</p><h1>Winter &amp; Spring</h1></div>`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

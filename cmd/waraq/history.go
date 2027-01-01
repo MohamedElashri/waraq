@@ -123,6 +123,7 @@ func (s *shell) revisit(direction int) {
 	s.full.page.on = v.reader && s.current.readerHTML != ""
 	s.render()
 	s.update(true)
+	s.showCompactPage(compactReader)
 	if !s.list.Item(row).IsHidden() {
 		s.list.ScrollToItem(s.list.Item(row))
 	}

@@ -204,6 +204,8 @@ func checkReconnectFlags(t *testing.T) {
 			writeResponse(t, w, "fixture")
 		case "reader/api/0/subscription/list":
 			writeResponse(t, w, `{"subscriptions":[]}`)
+		case "reader/api/0/tag/list":
+			writeResponse(t, w, `{"tags":[]}`)
 		case "reader/api/0/stream/contents/reading-list":
 			writeResponse(t, w, fmt.Sprintf(`{"items":[{"id":%q,"published":2,"title":"Latest","categories":[]}],"continuation":"older"}`, head))
 		case "reader/api/0/stream/items/ids":

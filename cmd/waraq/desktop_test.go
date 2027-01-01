@@ -102,8 +102,8 @@ func checkDesktopFontChange(t *testing.T) {
 		font.SetPointSize(pt)
 		qt.QApplication_SetFont(font)
 		events()
-		if got, want := s.list.VisualItemRect(s.list.Item(0)).Height(), s.rowHeight(); got != want {
-			t.Fatalf("timeline at %d pt has %dpx rows, want %d", pt, got, want)
+		if got, want := s.list.VisualItemRect(s.list.Item(0)).Height(), s.rowHeight()+s.timelineHeadingHeight(); got != want {
+			t.Fatalf("timeline at %d pt has a %dpx section row, want %d", pt, got, want)
 		}
 		if s.tree.VisualItemRect(s.filters[0].node).Height() < 2*s.tree.FontMetrics().Height() {
 			t.Fatalf("sidebar row clipped at %d pt", pt)

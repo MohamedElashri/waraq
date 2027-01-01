@@ -78,6 +78,7 @@ func (s *shell) openArticleFind() {
 	if s.current == nil {
 		return
 	}
+	s.showCompactPage(compactReader)
 	f := &s.find
 	if f.bar.IsHidden() {
 		f.bar.Show()

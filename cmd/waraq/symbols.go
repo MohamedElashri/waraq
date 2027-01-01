@@ -93,6 +93,10 @@ func drawSymbol(p *qt.QPainter, name string) {
 		path(2, 12, 18, 12)
 		path(10, 4, 10, 20)
 		path(23, 10, 28, 15, 33, 10)
+	case "document-open":
+		path(11, 3, 5, 3, 5, 21, 19, 21, 19, 15)
+		path(12, 12, 21, 3, 15, 3)
+		path(21, 3, 21, 9)
 	case "sidebar-show":
 		p.DrawRoundedRect2(2, 4, 20, 16, 2, 2)
 		path(9, 4, 9, 20)
@@ -121,6 +125,9 @@ func drawSymbol(p *qt.QPainter, name string) {
 		path(12, 2, 15, 9, 22, 10, 17, 15, 18, 22, 12, 18, 6, 22, 7, 15, 2, 10, 9, 9, 12, 2)
 	case "later":
 		path(6, 3, 18, 3, 18, 21, 12, 16, 6, 21, 6, 3)
+	case "tag":
+		path(3, 4, 12, 4, 21, 13, 13, 21, 3, 11, 3, 4)
+		p.DrawEllipse2(6, 7, 2, 2)
 	case "continue":
 		p.DrawEllipse2(3, 3, 18, 18)
 		path(12, 6, 12, 12, 16, 14)
@@ -169,6 +176,8 @@ func (s *shell) sidebarSymbols() {
 			key = "view-list-details"
 		case strings.HasPrefix(key, "folder:"):
 			key = "folder"
+		case strings.HasPrefix(key, labelScopePrefix):
+			key = "tag"
 		case strings.HasPrefix(key, "feed:"):
 			continue
 		}
@@ -181,9 +190,11 @@ func (s *shell) refreshSymbols() {
 	s.tools.menu.SetIcon(s.symbol("application-menu"))
 	s.tools.options.SetIcon(s.symbol("view-list-details"))
 	s.showLibraryAction.SetIcon(s.symbol("sidebar-show"))
+	s.tools.compactNav.SetIcon(s.showLibraryAction.Icon())
 	s.subscribe.DefaultAction().SetIcon(s.symbol("list-add"))
 	s.searchIcon.SetIcon(s.symbol("edit-find"))
 	s.unreadOnly.SetIcon(s.symbol("view-filter"))
+	s.preview.DefaultAction().SetIcon(s.symbol("document-open"))
 	s.nextUnread.DefaultAction().SetIcon(s.symbol("go-next-skip"))
 	s.original.DefaultAction().SetIcon(s.symbol("internet-web-browser"))
 	s.focusAction.SetIcon(s.symbol("view-fullscreen"))

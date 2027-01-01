@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	qt "github.com/mappu/miqt/qt6"
 
@@ -14,10 +15,11 @@ import (
 // Retain edits until the entire refresh finishes, even after FreshRSS has
 // acknowledged them and they have left the durable upload queue.
 type refresh struct {
-	edits    []store.Edit
-	saving   bool
-	resume   bool
-	announce bool
+	edits     []store.Edit
+	saving    bool
+	resume    bool
+	announce  bool
+	flagsOnly bool
 }
 
 type flags struct{ read, starred bool }
@@ -115,7 +117,7 @@ func (s *shell) startSync(flagsOnly bool) {
 		return
 	}
 	// Include pending writes even if their retries complete before the pull.
-	r := &refresh{edits: slices.Clone(c.pending), announce: !flagsOnly && s.notify.IsChecked()}
+	r := &refresh{edits: slices.Clone(c.pending), announce: !flagsOnly && s.notify.IsChecked(), flagsOnly: flagsOnly}
 	c.failure = nil
 	c.syncing = r
 	c.syncFailure = nil
@@ -149,6 +151,10 @@ func (s *shell) finishSync(lib store.Library, err error) {
 	c.syncFailure = err
 	s.stopExpiredRequests(err)
 	if err == nil {
+		if !r.flagsOnly {
+			c.lastSync = time.Now().Unix()
+			s.updateConnectionDetails()
+		}
 		r.protect(lib.Articles)
 		if r.announce && !r.resume && s.notify.IsChecked() {
 			s.notifyArrivals(lib.Articles)
@@ -157,7 +163,12 @@ func (s *shell) finishSync(lib store.Library, err error) {
 			c.subs = lib.Subscriptions
 			s.refreshTree(c.subs)
 		}
+		if !r.flagsOnly {
+			s.queueAutomaticReader(lib.Articles)
+		}
 		s.load(articles(c.subs, lib.Articles))
+		s.runAutomaticReader()
+		s.refreshArticleLabels()
 		if r.resume && c.download == nil {
 			c.download = newDownload(s.historyLimit)
 			c.download.reconcile = true

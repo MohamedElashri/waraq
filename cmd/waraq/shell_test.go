@@ -113,10 +113,11 @@ func checkShell(t *testing.T) {
 	// Leave enough rows below the viewport to scroll a full row plus 17 px, even with small fonts.
 	s.Resize(950, min(520, 6*s.rowHeight()))
 	events()
-	s.list.VerticalScrollBar().SetValue(s.rowHeight() + 17)
+	listScroll := s.list.VerticalScrollBar()
+	listScroll.SetValue(listScroll.Value() + s.timelineArticleTop(s.list.Item(1)) + 17)
 	events()
-	if top := s.list.ItemAt2(0, 0); top == nil || s.list.Row(top) != 1 || s.list.VisualItemRect(top).Top() != -17 {
-		t.Fatalf("expected a partially visible first row before refresh, row height %d, viewport %d, scroll %d of %d, second row top %d", s.rowHeight(), s.list.Viewport().Height(), s.list.VerticalScrollBar().Value(), s.list.VerticalScrollBar().Maximum(), s.list.VisualItemRect(s.list.Item(1)).Top())
+	if top := s.list.ItemAt2(0, 0); top == nil || s.list.Row(top) != 1 || s.timelineArticleTop(top) != -17 {
+		t.Fatalf("expected a partially visible first article before refresh, row height %d, viewport %d, scroll %d of %d, article top %d", s.rowHeight(), s.list.Viewport().Height(), listScroll.Value(), listScroll.Maximum(), s.timelineArticleTop(s.list.Item(1)))
 	}
 	scroll.SetValue(240)
 	s.refresh.Click()
@@ -125,7 +126,7 @@ func checkShell(t *testing.T) {
 		t.Fatalf("refresh lost selection or scroll: row %d, scroll %d", s.list.CurrentRow(), scroll.Value())
 	}
 
-	if top := s.list.ItemAt2(0, 0); top == nil || s.list.Row(top) != 2 || s.list.VisualItemRect(top).Top() != -17 {
+	if top := s.list.ItemAt2(0, 0); top == nil || s.list.Row(top) != 2 || s.timelineArticleTop(top) != -17 {
 		t.Fatal("refresh moved the partially visible article")
 	}
 	height := s.view.Document().Size().Height()
@@ -217,8 +218,10 @@ func checkMenus(t *testing.T) {
 	defer s.Delete()
 	// Leave room between the button and the screen edge so clipping can't
 	// disguise a popup anchored to the wrong side of the button.
-	s.Resize(610, 520)
-	s.Move(38, 12)
+	screen := s.Screen().AvailableGeometry()
+	s.Resize(min(610, screen.Width()-50), min(520, screen.Height()-24))
+	s.fitWorkspace()
+	s.Move(screen.Left()+38, screen.Top()+12)
 	s.Show()
 	events := qt.QCoreApplication_ProcessEvents
 	events()

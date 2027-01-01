@@ -1,8 +1,10 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	qt "github.com/mappu/miqt/qt6"
@@ -11,6 +13,8 @@ import (
 )
 
 func checkTimelineRows(t *testing.T) {
+	checkTimelineSections(t)
+	checkTimelineThumbnails(t)
 	checkReadHeadline(t)
 	font := qt.NewQFont()
 	defer font.Delete()
@@ -45,6 +49,7 @@ func checkTimelineRows(t *testing.T) {
 	}
 
 	font.SetPointSize(14)
+	font.SetBold(false)
 	headline := rowHeadline(font)
 	defer headline.Delete()
 	if headline.PointSizeF() <= font.PointSizeF() || headline.Weight() <= font.Weight() {
@@ -83,6 +88,79 @@ func checkTimelineRows(t *testing.T) {
 	}
 }
 
+func checkTimelineSections(t *testing.T) {
+	t.Helper()
+	location := time.FixedZone("Test", 3600)
+	now := time.Date(2027, time.January, 1, 0, 30, 0, 0, location)
+	items := []article{
+		{id: "first", name: "A report", published: now},
+		{id: "today", name: "Match today", published: now.Add(-15 * time.Minute).UTC()},
+		{id: "yesterday", name: "Match yesterday", published: now.AddDate(0, 0, -1)},
+		{id: "earlier", name: "Match earlier", published: now.AddDate(0, 0, -2)},
+		{id: "undated", name: "Undated", published: time.Unix(0, 0)},
+	}
+	s := newShell(items, func(*qt.QUrl) bool { return false })
+	defer s.Delete()
+	s.day = now
+	s.update(false)
+	s.Resize(1050, 680)
+	s.Show()
+	qt.QCoreApplication_ProcessEvents()
+	checkRows := func(want ...int) {
+		t.Helper()
+		if got := s.timelineSectionRows; !slices.Equal(got, want) {
+			t.Fatalf("timeline date headings are on rows %v, want %v", got, want)
+		}
+		if s.list.Count() != len(items) {
+			t.Fatalf("timeline contains %d rows for %d articles", s.list.Count(), len(items))
+		}
+		for i := range items {
+			height := s.rowHeight()
+			if slices.Contains(want, i) {
+				height += s.timelineHeadingHeight()
+			}
+			if got := s.list.Item(i).SizeHint().Height(); got != height {
+				t.Fatalf("timeline row %d has size hint %d, want %d", i, got, height)
+			}
+		}
+	}
+	checkRows(0, 2, 3)
+	y := s.timelineArticleTop(s.list.Item(0))
+	heading := qt.NewQPoint2(20, y-1)
+	defer heading.Delete()
+	body := qt.NewQPoint2(20, y)
+	defer body.Delete()
+	if !s.timelineHeadingAt(heading) || s.timelineHeadingAt(body) {
+		t.Fatal("date heading hit area overlaps the article")
+	}
+	for _, tc := range []struct {
+		published time.Time
+		want      string
+	}{
+		{items[1].published, "Today"},
+		{items[2].published, "Yesterday"},
+		{items[3].published, "30 December 2026"},
+		{now.AddDate(0, 0, 1), "Saturday, 2 January"},
+	} {
+		if got := timelineSectionLabel(tc.published, now); got != tc.want {
+			t.Fatalf("section label for %s is %q, want %q", tc.published, got, tc.want)
+		}
+	}
+
+	s.search.SetText("match")
+	checkRows(1, 2, 3)
+	if !s.list.Item(0).IsHidden() || s.list.CurrentRow() != 1 || s.current.id != "today" {
+		t.Fatal("search did not preserve the mapping between visible rows and articles")
+	}
+	next := s.timeline
+	next.OldestFirst = true
+	s.applyTimeline(next)
+	checkRows(1, 2, 3)
+	if s.items[1].id != "earlier" || s.list.CurrentRow() != 3 || s.current.id != "today" {
+		t.Fatal("changing the sort order did not preserve the selected article and date headings")
+	}
+}
+
 func checkReadHeadline(t *testing.T) {
 	s := newShell(sampleLibrary(), func(*qt.QUrl) bool { return false })
 	defer s.Delete()
@@ -97,6 +175,12 @@ func checkReadHeadline(t *testing.T) {
 	}
 	// Compare the strongest ink in the headline, excluding the unread dot
 	// and the source line. A weight change alone should not pass this test.
+	titleFont := rowHeadline(s.list.Font())
+	defer titleFont.Delete()
+	metrics := qt.NewQFontMetrics(titleFont)
+	defer metrics.Delete()
+	line := metrics.Height()
+	titleTop := s.timelineArticleTop(s.list.Item(1)) - rect.Top() + s.rowPadding() + line
 	for _, levels := range [][2]int{{0, 255}, {240, 32}} {
 		fg, bg := levels[0], levels[1]
 		palette := qt.NewQPalette()
@@ -110,9 +194,11 @@ func checkReadHeadline(t *testing.T) {
 		qt.QCoreApplication_ProcessEvents()
 		ink := func(read bool) int {
 			s.items[1].read = read
-			img := s.list.Viewport().GrabWithRectangle(rect).ToImage()
+			pixmap := s.list.Viewport().GrabWithRectangle(rect)
+			scale := pixmap.DevicePixelRatio()
+			img := pixmap.ToImage()
 			peak := 0
-			for y := 0; y < img.Height()/2; y++ {
+			for y := int(float64(titleTop) * scale); y < min(img.Height(), int(float64(titleTop+line)*scale)); y++ {
 				for x := img.Height() / 2; x < img.Width(); x++ {
 					v := int(img.Pixel(x, y) & 255)
 					peak = max(peak, bg-v, v-bg)

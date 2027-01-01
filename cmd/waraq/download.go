@@ -136,6 +136,7 @@ func (s *shell) finishDownload(c *session) {
 	if d.limit == (store.HistoryLimit{}) {
 		c.fullHead = d.head
 		if !d.reconcile {
+			s.refreshArticleLabels()
 			s.runNext()
 			return
 		}

@@ -61,7 +61,7 @@ func TestSharedTimeline(t *testing.T) {
 	if samples.View.Timeline != (Timeline{Excerpts: 2}) {
 		t.Fatalf("new sample timeline: %+v", samples.View.Timeline)
 	}
-	want := Timeline{Density: "Compact", Excerpts: 0, OldestFirst: true, HideIcons: true}
+	want := Timeline{Density: "Compact", Excerpts: 0, OldestFirst: true, HideIcons: true, HideThumbnails: true}
 	check(t, db.SaveView(0, View{Timeline: want}, false))
 	alice, err := db.Import(ctx, endpoint, "alice", nil, nil)
 	check(t, err)

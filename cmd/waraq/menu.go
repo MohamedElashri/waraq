@@ -59,6 +59,7 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 	bind("F10", showMenu)
 	findArticles := entry(s.menu, "Find Articles", "Ctrl+F", func() {
 		s.focusAction.SetChecked(false)
+		s.showCompactPage(compactTimeline)
 		s.search.SetFocus()
 		s.search.SelectAll()
 	})
@@ -94,6 +95,7 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 	s.setupShare(open)
 	s.articleCommands()
 	s.selectionCommands()
+	s.addArticleLabelMenu(s.bulk.menu, true)
 	allowModifiedEscape(s.articleMenu, qt.ShiftModifier)
 	allowModifiedEscape(s.bulk.menu, qt.ShiftModifier)
 	view := s.menu.AddMenuWithTitle("View")
@@ -104,21 +106,20 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 	s.addShortcutBinding("show-library", "Show or hide the library", s.showLibraryAction)
 	s.showLibraryAction.SetCheckable(true)
 	s.showLibraryAction.SetChecked(true)
-	focusTimeline := func() {
-		if s.list.IsVisible() {
-			s.list.SetFocus()
-		} else if s.current != nil {
-			s.view.SetFocus()
-		} else {
-			s.search.SetFocus()
-		}
-	}
 	s.showLibraryAction.OnToggled(func(show bool) {
 		s.focusAction.SetChecked(false)
+		if s.compactPage != compactOff {
+			if show {
+				s.showCompactPage(compactLibrary)
+			} else {
+				s.showCompactPage(compactTimeline)
+			}
+			return
+		}
 		leavingTree := !show && s.tree.HasFocus()
 		s.showPanes(show, true)
 		if leavingTree {
-			focusTimeline()
+			s.focusTimeline()
 		}
 	})
 	s.hideReadFeeds = qt.NewQAction5("Hide Read Feeds", s.QObject)
@@ -135,12 +136,17 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 	s.addShortcutBinding("reading-mode", "Toggle reading mode", s.focusAction)
 	mode.SetDefaultAction(s.focusAction)
 	s.focusAction.OnToggled(func(on bool) {
+		if on {
+			s.showCompactPage(compactReader)
+		} else {
+			s.showCompactPage(compactTimeline)
+		}
 		s.showPanes(!on && s.showLibraryAction.IsChecked(), !on)
 		if on {
 			s.clearGroup()
 			s.view.SetFocus()
 		} else {
-			focusTimeline()
+			s.focusTimeline()
 		}
 	})
 	view.AddSeparator()
@@ -185,8 +191,12 @@ func (s *shell) shortcuts(menu, mode *qt.QToolButton, open func(*qt.QUrl) bool) 
 			s.list.SetFocus()
 			return
 		}
+		if s.compactPage == compactReader || s.compactPage == compactLibrary {
+			s.showCompactPage(compactTimeline)
+			return
+		}
 		s.clearQuery()
-		s.list.SetFocus()
+		s.focusTimeline()
 	})
 	s.listKeys()
 }
@@ -211,6 +221,7 @@ func (s *shell) articleCommands() {
 	s.readLater.SetToolTip("Keep this article on this device")
 	s.readLater.OnTriggered(s.toggleLater)
 	s.articleMenu.AddAction(s.readLater)
+	s.addArticleLabelMenu(s.articleMenu, false)
 	s.goFeed = qt.NewQAction5("Go to Feed", s.QObject)
 	s.goFeed.OnTriggered(func() {
 		if key := s.sourceKey(); key != "" {
@@ -221,6 +232,10 @@ func (s *shell) articleCommands() {
 	s.articleMenu.AddSeparator()
 	add("open-original", "Open original in browser", s.original, "O")
 	s.articleMenu.AddAction(s.copyLink)
+	s.saveArticle = s.articleExportCommand()
+	s.articleMenu.AddAction(s.saveArticle)
+	s.saveArticlePDF = s.articlePDFCommand()
+	s.articleMenu.AddAction(s.saveArticlePDF)
 	s.articleMenu.AddMenu(s.share)
 	s.articleMenu.AddAction(s.findOpen)
 	s.articleMenu.AddSeparator()
@@ -297,21 +312,32 @@ func (s *shell) articleCommands() {
 	// A secondary click previews the row without emitting itemClicked,
 	// which would otherwise mark the article as read.
 	// Remember modifiers at press time, even if released before the button.
-	modified := false
+	modified, headingPress := false, false
 	s.list.OnMousePressEvent(func(super func(*qt.QMouseEvent), e *qt.QMouseEvent) {
-		if e.Button() != qt.RightButton {
+		headingPress = s.timelineHeadingAt(e.Pos())
+		if e.Button() != qt.RightButton && !headingPress {
 			modified = e.Modifiers()&(qt.ControlModifier|qt.ShiftModifier) != 0
 			super(e)
 		}
 	})
+	s.list.OnMouseReleaseEvent(func(super func(*qt.QMouseEvent), e *qt.QMouseEvent) {
+		if !headingPress {
+			super(e)
+		}
+		headingPress = false
+	})
 	s.list.OnItemClicked(func(item *qt.QListWidgetItem) {
 		if !modified && len(s.bulk.selected) == 0 {
 			s.selectRow(s.list.Row(item))
+			s.showCompactPage(compactReader)
 		}
 	})
 	s.list.OnContextMenuEvent(func(_ func(*qt.QContextMenuEvent), e *qt.QContextMenuEvent) {
 		if e.Reason() == qt.QContextMenuEvent__Keyboard {
 			keyboard()
+			return
+		}
+		if s.timelineHeadingAt(e.Pos()) {
 			return
 		}
 		if item := s.list.ItemAt(e.Pos()); item != nil {

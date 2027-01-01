@@ -51,10 +51,13 @@ func checkSearchOptions(t *testing.T) {
 	}
 	s.searchOptions.Close()
 	s.recentActions[1].Trigger()
-	if s.search.Text() != "test 11" || !s.empty.IsVisible() || !strings.Contains(s.empty.Text(), "Clear the search") {
+	if s.search.Text() != "test 11" || !s.empty.IsVisible() || !s.emptyAction.IsVisible() || s.emptyAction.Text() != "Clear Search" {
 		t.Fatal("recent query did not show the empty result")
 	}
-	s.search.Clear()
+	s.emptyAction.Click()
+	if s.search.Text() != "" || !s.list.IsVisible() || !s.list.HasFocus() {
+		t.Fatal("empty search action did not return to the timeline")
+	}
 	s.searchOptions.AboutToShow()
 	actions := s.searchOptions.Actions()
 	actions[1].Trigger()
@@ -70,17 +73,25 @@ func checkSearchOptions(t *testing.T) {
 		t.Fatal("clearing recent searches left old terms in the menu")
 	}
 	s.Resize(600, 480)
-	s.Move(10, 10)
+	// Give the menu room to grow to the left without hitting the screen edge.
+	screen := s.Screen().AvailableGeometry()
+	s.Move(screen.Left()+4*s.FontMetrics().Height(), screen.Top()+10)
 	s.search.SetFocus()
 	s.search.SetText(strings.Repeat("long query ", 12))
 	s.search.EditingFinished()
 	events()
 	corner := s.search.MapToGlobalWithQPoint(s.search.Rect().BottomRight())
+	if corner.X() > screen.Right()-8 {
+		s.Move(s.X()+screen.Right()-8-corner.X(), s.Y())
+		events()
+		corner = s.search.MapToGlobalWithQPoint(s.search.Rect().BottomRight())
+	}
 	s.searchIcon.Trigger()
 	events()
 	if popup := s.searchOptions.FrameGeometry(); !s.search.HasFrame() || !s.searchOptions.IsVisible() ||
 		popup.Right() != corner.X() || popup.Top() != corner.Y()+1 {
-		t.Fatal("wide recent searches must open below the expanded field and stay inside its right edge")
+		t.Fatalf("wide recent searches must open below the expanded field and stay inside its right edge: framed=%t visible=%t popup=%d,%d-%d,%d field right=%d bottom=%d",
+			s.search.HasFrame(), s.searchOptions.IsVisible(), popup.Left(), popup.Top(), popup.Right(), popup.Bottom(), corner.X(), corner.Y())
 	}
 	escape := qt.NewQKeyEvent(qt.QEvent__KeyPress, int(qt.Key_Escape), qt.AltModifier)
 	defer escape.Delete()

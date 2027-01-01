@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"time"
 
 	qt "github.com/mappu/miqt/qt6"
 
@@ -37,6 +38,7 @@ func (s *shell) resetImages() {
 }
 
 func (s *shell) dropImageResources() {
+	s.closeImageGallery()
 	p := &s.pictures.page
 	s.setHeaderIcon(nil)
 	if len(p.loaded) > 0 {
@@ -59,6 +61,7 @@ func (s *shell) setImageResource(id int, data *qt.QVariant) {
 func (s *shell) render() {
 	s.prepareReader()
 	a := s.current
+	s.updateArticleMedia(a)
 	p := &s.pictures.page
 	if a == nil {
 		s.resetImages()
@@ -205,8 +208,14 @@ func (s *shell) loadImages(remote bool) {
 		urls[id] = ""
 	}
 	db, account, fetch := s.db, c.account, s.pictures.fetch
-	background(ctx, func(ctx context.Context) (map[int]*image.RGBA, error) {
-		result := make(map[int]*image.RGBA)
+	type loadedImages struct {
+		pictures map[int]*image.RGBA
+		saved    bool
+	}
+	backgroundTask(c.ctx, func(_ context.Context) (loadedImages, error) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		result := loadedImages{pictures: make(map[int]*image.RGBA)}
 		var cacheErr error
 		for id, src := range urls {
 			if ctx.Err() != nil || remaining <= 0 {
@@ -229,23 +238,33 @@ func (s *shell) loadImages(remote bool) {
 				if pic != nil && ctx.Err() == nil {
 					if err = db.SaveImage(ctx, account, src, data); err != nil {
 						cacheErr = err
+					} else {
+						result.saved = true
 					}
 				}
 			}
 			if pic != nil {
 				remaining -= pic.Bounds().Dx() * pic.Bounds().Dy()
-				result[id] = pic
+				result.pictures[id] = pic
 			}
 		}
 		return result, cacheErr
-	}, func(result map[int]*image.RGBA, err error) {
+	}, func(result loadedImages, err error) {
+		if result.saved && !s.pictures.clearing {
+			s.retryTimelineThumbnailMisses()
+		}
+		// The saved cache is shared across articles, even after navigation.
+		// Only the request for the current page can update its reader.
+		if ctx.Err() != nil {
+			return
+		}
 		p.stop()
-		for id, pic := range result {
+		for id, pic := range result.pictures {
 			p.loaded[id] = qtImage(pic)
 		}
 		p.failed = remote && len(p.loaded) < len(p.urls)
 		s.imageActions()
-		if len(result) > 0 {
+		if len(result.pictures) > 0 {
 			s.redrawImages()
 		}
 		if err != nil {

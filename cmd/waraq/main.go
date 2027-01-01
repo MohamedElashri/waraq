@@ -96,6 +96,8 @@ func main() {
 func newReader(parent *qt.QWidget, open func(*qt.QUrl) bool) *qt.QTextBrowser {
 	view := qt.NewQTextBrowser(parent)
 	view.SetAccessibleName("Article")
+	styleScrollBar(view.VerticalScrollBar())
+	styleScrollBar(view.HorizontalScrollBar())
 	view.SetOpenLinks(false)
 	view.SetOpenExternalLinks(false)
 	view.SetAcceptDrops(false)

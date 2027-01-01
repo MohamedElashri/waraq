@@ -262,6 +262,7 @@ func (s *shell) sidebar() {
 	tree.Viewport().SetBackgroundRole(qt.QPalette__Window)
 	tree.SetBackgroundRole(qt.QPalette__Window)
 	tree.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
+	styleScrollBar(tree.VerticalScrollBar())
 	tree.SetFrameShape(qt.QFrame__NoFrame)
 	layout.AddWidget(tree.QWidget)
 
@@ -597,6 +598,7 @@ func (s *shell) articleList() {
 	list.SetSelectionMode(qt.QAbstractItemView__ExtendedSelection)
 	list.SetFrameShape(qt.QFrame__NoFrame)
 	list.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
+	styleScrollBar(list.VerticalScrollBar())
 	list.SetVerticalScrollMode(qt.QAbstractItemView__ScrollPerPixel)
 	list.SetMouseTracking(true)
 	s.styleRows()

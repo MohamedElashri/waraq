@@ -54,6 +54,7 @@ func (s *shell) showSettings() {
 	categories.SetAccessibleName("Settings categories")
 	categories.SetUniformItemSizes(true)
 	categories.SetHorizontalScrollBarPolicy(qt.ScrollBarAlwaysOff)
+	styleScrollBar(categories.VerticalScrollBar())
 	body.AddWidget(categories.QWidget)
 	pages := qt.NewQStackedWidget2()
 	body.AddWidget2(pages.QWidget, 1)
@@ -64,6 +65,8 @@ func (s *shell) showSettings() {
 		layout.SetContentsMargins(unit/2, unit/2, unit/2, unit/2)
 		layout.SetSpacing(unit)
 		scroll := qt.NewQScrollArea2()
+		styleScrollBar(scroll.VerticalScrollBar())
+		styleScrollBar(scroll.HorizontalScrollBar())
 		scroll.SetFrameShape(qt.QFrame__NoFrame)
 		scroll.SetFocusPolicy(qt.NoFocus)
 		scroll.SetWidgetResizable(true)
@@ -297,7 +300,9 @@ func useBoundedSettingsPopup(box *qt.QComboBox) {
 		return base(hint, option, widget, result)
 	})
 	box.SetStyle(style.QStyle)
-	box.View().SetVerticalScrollBarPolicy(qt.ScrollBarAsNeeded)
+	view := box.View()
+	view.SetVerticalScrollBarPolicy(qt.ScrollBarAsNeeded)
+	styleScrollBar(view.VerticalScrollBar())
 }
 
 func settingsCheck(form *qt.QFormLayout, label string, checked bool) *qt.QCheckBox {

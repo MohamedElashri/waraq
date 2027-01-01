@@ -8,34 +8,34 @@ import (
 )
 
 type themePreset struct {
-	name                  string
-	paper, ink, selection uint
+	name                          string
+	paper, chrome, ink, selection uint
 }
 
 var lightThemePresets = []themePreset{
-	{"Porcelain", 0xf7f9fb, 0x29323c, 0x426583},
-	{"Parchment", 0xf8f1de, 0x453724, 0x795425},
-	{"Sandstone", 0xf6e9db, 0x4b3b34, 0x895d46},
-	{"Sage", 0xeaf3e7, 0x2c4134, 0x3d7050},
-	{"Sea Glass", 0xe5f4f1, 0x24413d, 0x2b706b},
-	{"Glacier", 0xe6f0fa, 0x283c53, 0x416aa0},
-	{"Iris", 0xeeeaf9, 0x3f3358, 0x675598},
-	{"Rosewater", 0xfaebf0, 0x503544, 0x8b4e6f},
-	{"Peach", 0xfcece4, 0x56392c, 0x9a543b},
-	{"Lemon", 0xf8f4dc, 0x443d25, 0x766128},
+	{"Paper", 0xfcfcfd, 0xeff1f4, 0x202431, 0x3458a8},
+	{"Cloud", 0xf5f7fb, 0xe9edf4, 0x222936, 0x3e5b97},
+	{"Fog", 0xf1f3f4, 0xe4e9ec, 0x252e34, 0x2a5f75},
+	{"Quiet Gray", 0xf8f8f6, 0xebebe8, 0x2a2a27, 0x515e72},
+	{"Linen", 0xf8f4eb, 0xeae5da, 0x2b2a25, 0x725335},
+	{"Newsprint", 0xf1ede3, 0xe8e3d8, 0x302b25, 0x5d5847},
+	{"Ivory", 0xfffcf4, 0xf2eee3, 0x302a20, 0x76511d},
+	{"Mist", 0xf4f7f5, 0xe8eeeb, 0x242e29, 0x326250},
+	{"Heather", 0xf7f6fa, 0xeeebf1, 0x2a2633, 0x614886},
+	{"Rose Slate", 0xfaf7f7, 0xf0ebec, 0x30272a, 0x88435b},
 }
 
 var darkThemePresets = []themePreset{
-	{"Ink", 0x191c24, 0xe4e9f2, 0x8ca3d1},
-	{"Graphite", 0x242629, 0xe8ebee, 0xb9bdc7},
-	{"Midnight", 0x161e33, 0xdde7ff, 0x85a9ed},
-	{"Deep Sea", 0x152a30, 0xd5efed, 0x62b9b8},
-	{"Forest", 0x192a24, 0xdfede4, 0x81b89b},
-	{"Moss", 0x25291c, 0xe9edd6, 0xb3bb75},
-	{"Aubergine", 0x261e34, 0xede3f7, 0xbd9bdf},
-	{"Plum", 0x30202a, 0xf2e2eb, 0xd395bd},
-	{"Oxblood", 0x311e24, 0xf6e2e5, 0xdc98a2},
-	{"Espresso", 0x2d211b, 0xf0e2d7, 0xd7ad87},
+	{"Graphite", 0x1d2024, 0x16181b, 0xe1e4e8, 0x9cb5e7},
+	{"Carbon", 0x151619, 0x101114, 0xebebed, 0xb1aedf},
+	{"Obsidian", 0x101012, 0x191a1e, 0xe6e7eb, 0xa1b4d3},
+	{"Slate", 0x202732, 0x171e26, 0xe4e8ef, 0x9cbde7},
+	{"Midnight", 0x161d2a, 0x111623, 0xe2e9f7, 0x93baff},
+	{"Dusk", 0x24232c, 0x1d1925, 0xeee8f4, 0xc4afe3},
+	{"Deep Teal", 0x172327, 0x132023, 0xdfecea, 0x8fc5bb},
+	{"Pine", 0x1c2520, 0x16201c, 0xe1eae2, 0xa4c19d},
+	{"Soot", 0x232320, 0x1b1b19, 0xe7e3d9, 0xbfbca4},
+	{"Cocoa", 0x28221e, 0x201b17, 0xece1d7, 0xd2ba9c},
 }
 
 var (
@@ -44,6 +44,28 @@ var (
 	themePresets    = slices.Concat(lightThemePresets, darkThemePresets)
 	themes          = slices.Concat([]string{"System", "Light", "Dark", "Sepia"}, lightThemeNames, darkThemeNames)
 )
+
+// Replaced preset names can still appear in saved appearance preferences.
+var legacyThemeNames = map[string]string{
+	"Porcelain": "Paper",
+	"Parchment": "Linen",
+	"Sandstone": "Newsprint",
+	"Sage":      "Mist",
+	"Sea Glass": "Fog",
+	"Glacier":   "Cloud",
+	"Iris":      "Heather",
+	"Rosewater": "Rose Slate",
+	"Peach":     "Ivory",
+	"Lemon":     "Quiet Gray",
+	"Ink":       "Carbon",
+	"Deep Sea":  "Deep Teal",
+	"Forest":    "Pine",
+	"Moss":      "Soot",
+	"Aubergine": "Dusk",
+	"Plum":      "Dusk",
+	"Oxblood":   "Cocoa",
+	"Espresso":  "Cocoa",
+}
 
 func themeNames(presets []themePreset) []string {
 	names := make([]string, len(presets))
@@ -166,6 +188,7 @@ func themePalette(base *qt.QPalette, theme, accent string) *qt.QPalette {
 	link := qt.NewQColor()
 	defer link.Delete()
 	link.SetHsl(linkHue, 170, linkLevel)
+	chromeHue, chromeSaturation, chromeLevel := hue, saturation, paperLevel+shade*8
 	if i := slices.IndexFunc(themePresets, func(p themePreset) bool { return p.name == theme }); i >= 0 {
 		preset := themePresets[i]
 		surface.SetRgbWithRgb(preset.paper)
@@ -175,27 +198,32 @@ func themePalette(base *qt.QPalette, theme, accent string) *qt.QPalette {
 		if paperLevel < textLevel {
 			shade = 1
 		}
+		surface.SetRgbWithRgb(preset.chrome)
+		chromeHue, chromeSaturation, chromeLevel = surface.HslHue(), surface.HslSaturation(), surface.Lightness()
 		link.SetRgbWithRgb(preset.selection)
 		setSelectionColors(palette, link)
 	}
 
-	button := paperLevel + shade*12
+	surface.SetHsl(hue, saturation, paperLevel)
+	palette.SetColor2(qt.QPalette__Base, surface)
+	surface.SetHsl(hue, saturation, min(255, max(0, paperLevel+shade*14)))
+	palette.SetColor2(qt.QPalette__AlternateBase, surface)
+
+	button := chromeLevel + shade*4
 	for _, entry := range []struct {
 		role      qt.QPalette__ColorRole
 		lightness int
 	}{
-		{qt.QPalette__Base, paperLevel},
-		{qt.QPalette__Window, paperLevel + shade*8},
+		{qt.QPalette__Window, chromeLevel},
 		{qt.QPalette__Button, button},
-		{qt.QPalette__AlternateBase, paperLevel + shade*14},
 		{qt.QPalette__Light, button + 15},
-		{qt.QPalette__Midlight, paperLevel + shade*23},
+		{qt.QPalette__Midlight, chromeLevel + shade*15},
 		{qt.QPalette__Mid, button - 18},
 		{qt.QPalette__Dark, button - 34},
 		{qt.QPalette__Shadow, button - 48},
-		{qt.QPalette__ToolTipBase, paperLevel + shade*8},
+		{qt.QPalette__ToolTipBase, chromeLevel},
 	} {
-		surface.SetHsl(hue, saturation, min(255, max(0, entry.lightness)))
+		surface.SetHsl(chromeHue, chromeSaturation, min(255, max(0, entry.lightness)))
 		palette.SetColor2(entry.role, surface)
 	}
 

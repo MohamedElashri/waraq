@@ -51,6 +51,9 @@ func (s *shell) applyAppearance(a store.Appearance) {
 	if _, ok := accentHue(a.AccentColor); !ok {
 		a.AccentColor = ""
 	}
+	if replacement, ok := legacyThemeNames[a.Theme]; ok {
+		a.Theme = replacement
+	}
 	a.Theme = validChoice(a.Theme, themes, defaults.Theme)
 	a.LineSpacing = validChoice(a.LineSpacing, spacings, defaults.LineSpacing)
 	a.ParagraphSpacing = validChoice(a.ParagraphSpacing, spacings, defaults.ParagraphSpacing)

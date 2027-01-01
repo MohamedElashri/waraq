@@ -65,6 +65,8 @@ type Workspace struct {
 	Splitters                 map[string][]byte
 	ToolbarOrder, HiddenTools []string
 	CompactToolbar            bool
+	ToolbarWidthPercent       int `json:",omitempty"`
+	HiddenToolbarControls     []string
 	ToolbarMigrated           bool              `json:",omitempty"`
 	HideReadFeeds             bool              `json:",omitempty"`
 	SmartFeedOrder            []string          `json:",omitempty"`

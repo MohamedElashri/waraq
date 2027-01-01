@@ -244,6 +244,27 @@ func settingsChoice(form *qt.QFormLayout, label string, options []string, select
 	return box
 }
 
+func settingsFontChoice(form *qt.QFormLayout, label, defaultLabel string) *qt.QComboBox {
+	box := settingsChoice(form, label, append([]string{defaultLabel}, qt.QFontDatabase_Families()...), "")
+	box.SetSizeAdjustPolicy(qt.QComboBox__AdjustToMinimumContentsLengthWithIcon)
+	box.SetMinimumContentsLength(16)
+
+	// Menu-style popups ignore the row limit and scroll when the pointer rests
+	// on their arrows. Use Qt's bounded list popup for the long font list.
+	style := qt.NewQProxyStyle2(box.Style().ObjectName())
+	style.SetParent(box.QObject)
+	style.OnStyleHint(func(base func(qt.QStyle__StyleHint, *qt.QStyleOption, *qt.QWidget, *qt.QStyleHintReturn) int,
+		hint qt.QStyle__StyleHint, option *qt.QStyleOption, widget *qt.QWidget, result *qt.QStyleHintReturn) int {
+		if hint == qt.QStyle__SH_ComboBox_Popup {
+			return 0
+		}
+		return base(hint, option, widget, result)
+	})
+	box.SetStyle(style.QStyle)
+	box.View().SetVerticalScrollBarPolicy(qt.ScrollBarAsNeeded)
+	return box
+}
+
 func settingsCheck(form *qt.QFormLayout, label string, checked bool) *qt.QCheckBox {
 	check := qt.NewQCheckBox3(label)
 	check.SetAccessibleName(strings.ReplaceAll(label, "&", ""))
